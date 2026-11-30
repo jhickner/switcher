@@ -156,6 +156,7 @@ final class Controller: ObservableObject {
                 r.detail = app.title
                 r.count = app.windows.count > 1 ? "\(app.windows.count)" : ""
             }
+            if r.detail.replacingOccurrences(of: "\u{200E}", with: "") == app.name { r.detail = "" }
             if never { r.detail = "hidden" }
             var blocks: [Block] = []
             var ids: [String] = []

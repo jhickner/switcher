@@ -126,6 +126,7 @@ func handle(_ line: String) -> String {
         if let m = clock as? ManualClock { extra["timers"] = m.pendingCount }
         if let real { extra["tabError"] = real.tabError; extra["tabs"] = real.tabs.count; extra["apps"] = real.apps.map { $0.name } }
         if let real { extra["windows"] = real.apps.reduce(0) { $0 + $1.windows.count } }
+        extra["tabList"] = world.tabs.map { ["window": $0.window, "id": $0.id, "active": $0.active, "host": $0.host] }
         return controller.stateJSON(extra: extra)
     case "key":
         for k in rest {

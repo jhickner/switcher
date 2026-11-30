@@ -79,11 +79,23 @@ final class RealWorld: World {
         let byPid = Dictionary(run.map { ($0.processIdentifier, $0) }, uniquingKeysWith: { a, _ in a })
         apps = mru.compactMap { p in
             guard let a = byPid[p] else { return nil }
-            return AppEntry(pid: p, bundle: a.bundleIdentifier ?? "pid.\(p)", name: a.localizedName ?? "?", windows: wins[p] ?? [], hidden: a.isHidden)
+            return AppEntry(pid: p, bundle: a.bundleIdentifier ?? "pid.\(p)", name: (a.localizedName ?? "?").replacingOccurrences(of: "\u{200E}", with: ""), windows: wins[p] ?? [], hidden: a.isHidden)
         }
     }
 
+    private func cgFallback() {
+        let on = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+        var got: [Int32: [Win]] = [:]
+        for w in on where (w[kCGWindowLayer as String] as? Int) == 0 {
+            guard let p = w[kCGWindowOwnerPID as String] as? Int32, let id = w[kCGWindowNumber as String] as? UInt32,
+                  let b = w[kCGWindowBounds as String] as? [String: CGFloat], (b["Width"] ?? 0) > 120, (b["Height"] ?? 0) > 80 else { continue }
+            got[p, default: []].append(Win(id: id, title: w[kCGWindowName as String] as? String ?? ""))
+        }
+        wins = got
+    }
+
     func refresh() {
+        if !AXIsProcessTrusted() { cgFallback() }
         rebuild()
         onChange?()
         readWindows(apps.map { $0.pid })
@@ -234,7 +246,7 @@ final class RealWorld: World {
                   set i to 0
                   repeat with x in tabs of w
                     set i to i + 1
-                    if id of x is \(t.id) then exit repeat
+                    if (id of x as text) is "\(t.id)" then exit repeat
                   end repeat
                   set active tab index of w to i
                   set index of w to 1
@@ -246,6 +258,7 @@ final class RealWorld: World {
                     _ = GetProcessForPID(c.processIdentifier, &psn)
                     _ = _SLPSSetFrontProcessWithOptions(&psn, 0, 0x200)
                     c.activate()
+                    self.readTabs()
                 }
             }
         case .closeWindow(let p, let w):
@@ -262,7 +275,16 @@ final class RealWorld: World {
             tabs.removeAll { $0.window == t.window && $0.id == t.id }
             onChange?()
             asq.async {
-                self.script("tell application id \"com.google.Chrome\" to close (every tab of window id \(t.window) whose id is \(t.id))")
+                self.script("""
+                tell application id "com.google.Chrome"
+                  repeat with x in tabs of window id \(t.window)
+                    if (id of x as text) is "\(t.id)" then
+                      close x
+                      exit repeat
+                    end if
+                  end repeat
+                end tell
+                """)
                 DispatchQueue.main.async { self.readTabs() }
             }
         case .quit(let p):
