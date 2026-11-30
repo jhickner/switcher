@@ -9,7 +9,7 @@ all: $(APP)
 
 $(BIN): $(SRC)
 	@mkdir -p build
-	swiftc -O -swift-version 5 -F/System/Library/PrivateFrameworks -framework SkyLight $(SRC) -o $(BIN)
+	swiftc -O -swift-version 5 -F/System/Library/PrivateFrameworks -framework SkyLight -framework ScriptingBridge $(SRC) -o $(BIN)
 
 $(APP): $(BIN) Info.plist $(wildcard fonts/*)
 	@rm -rf $(APP)

@@ -1,5 +1,33 @@
 import Cocoa
 import ApplicationServices
+import ScriptingBridge
+
+func procArgs(_ pid: Int32) -> String {
+    var mib = [CTL_KERN, KERN_PROCARGS2, pid]
+    var size = 0
+    guard sysctl(&mib, 3, nil, &size, nil, 0) == 0, size > 0 else { return "" }
+    var buf = [UInt8](repeating: 0, count: size)
+    guard sysctl(&mib, 3, &buf, &size, nil, 0) == 0 else { return "" }
+    return String(decoding: buf.prefix(size).map { $0 == 0 ? 32 : $0 }, as: UTF8.self)
+}
+
+func automationChrome(_ a: NSRunningApplication) -> Bool {
+    guard a.bundleIdentifier == chromeBundle else { return false }
+    let args = procArgs(a.processIdentifier)
+    return args.contains("--remote-debugging") || args.contains("--user-data-dir") || args.contains("--headless")
+}
+
+func userChrome() -> NSRunningApplication? {
+    NSRunningApplication.runningApplications(withBundleIdentifier: chromeBundle).first { !$0.isTerminated && !automationChrome($0) }
+}
+
+func sbText(_ v: Any?) -> String {
+    switch v {
+    case let s as String: return s
+    case let n as NSNumber: return n.stringValue
+    default: return ""
+    }
+}
 
 func attr<T>(_ e: AXUIElement, _ a: String) -> T? {
     var v: CFTypeRef?
@@ -67,8 +95,17 @@ final class RealWorld: World {
         mru.insert(pid, at: 0)
     }
 
+    private var automation: [Int32: Bool] = [:]
+
     private func running() -> [NSRunningApplication] {
-        NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular && $0.processIdentifier != getpid() && !$0.isTerminated }
+        NSWorkspace.shared.runningApplications.filter { a in
+            guard a.activationPolicy == .regular, a.processIdentifier != getpid(), !a.isTerminated else { return false }
+            if a.bundleIdentifier != chromeBundle { return true }
+            if let v = automation[a.processIdentifier] { return !v }
+            let v = automationChrome(a)
+            automation[a.processIdentifier] = v
+            return !v
+        }
     }
 
     private func rebuild() {
@@ -145,21 +182,42 @@ final class RealWorld: World {
         }
     }
 
-    private static let tabScript = """
-    tell application id "com.google.Chrome"
-      with timeout of 2 seconds
-        set r to {}
-        repeat with w in windows
-          set end of r to {id of w, active tab index of w, id of tabs of w, title of tabs of w, URL of tabs of w}
-        end repeat
-        return r
-      end timeout
-    end tell
-    """
-    private var compiled: NSAppleScript?
+    private func chromeApp() -> SBApplication? {
+        guard let c = userChrome(), let app = SBApplication(processIdentifier: c.processIdentifier) else { return nil }
+        app.timeout = 120
+        return app
+    }
 
-    private func chromeRunning() -> Bool {
-        !NSRunningApplication.runningApplications(withBundleIdentifier: chromeBundle).isEmpty
+    private func chromeRunning() -> Bool { userChrome() != nil }
+
+    private static func ints(_ v: Any?) -> [Int] { (v as? [Any] ?? []).map { Int(sbText($0)) ?? 0 } }
+
+    private static func readChrome(_ app: SBApplication) -> [Tab]? {
+        guard let ws = app.value(forKey: "windows") as? SBElementArray else { return nil }
+        let wids = ints(ws.value(forKey: "id"))
+        let actives = ints(ws.value(forKey: "activeTabIndex"))
+        guard wids.count == ws.count else { return nil }
+        var out: [Tab] = []
+        for (i, w) in ws.enumerated() {
+            guard let ts = (w as AnyObject).value(forKey: "tabs") as? SBElementArray else { continue }
+            let ids = ints(ts.value(forKey: "id"))
+            let titles = ts.value(forKey: "title") as? [Any] ?? []
+            let urls = ts.value(forKey: "URL") as? [Any] ?? []
+            let active = i < actives.count ? actives[i] : 0
+            for j in ids.indices {
+                out.append(Tab(window: wids[i], id: ids[j], title: sbText(j < titles.count ? titles[j] : nil),
+                               url: sbText(j < urls.count ? urls[j] : nil), active: j + 1 == active))
+            }
+        }
+        return out
+    }
+
+    private static func findTab(_ app: SBApplication, _ t: Tab) -> (SBObject, SBObject, Int)? {
+        guard let ws = app.value(forKey: "windows") as? SBElementArray,
+              let w = ws.object(withID: t.window) as? SBObject,
+              let ts = w.value(forKey: "tabs") as? SBElementArray else { return nil }
+        guard let j = ints(ts.value(forKey: "id")).firstIndex(of: t.id), let tab = ts.object(at: j) as? SBObject else { return nil }
+        return (w, tab, j + 1)
     }
 
     func readTabs() {
@@ -170,38 +228,23 @@ final class RealWorld: World {
         if chromeBusy { chromeAgain = true; return }
         chromeBusy = true
         asq.async {
-            if self.compiled == nil { self.compiled = NSAppleScript(source: RealWorld.tabScript) }
-            var err: NSDictionary?
-            let d = self.compiled!.executeAndReturnError(&err)
-            var out: [Tab] = []
-            if err == nil {
-                for i in stride(from: 1, through: d.numberOfItems, by: 1) {
-                    guard let w = d.atIndex(i), w.numberOfItems >= 5 else { continue }
-                    let wid = Int(w.atIndex(1)!.int32Value)
-                    let active = Int(w.atIndex(2)!.int32Value)
-                    let ids = w.atIndex(3)!, titles = w.atIndex(4)!, urls = w.atIndex(5)!
-                    for j in stride(from: 1, through: ids.numberOfItems, by: 1) {
-                        out.append(Tab(window: wid, id: Int(ids.atIndex(j)!.int32Value),
-                                       title: titles.atIndex(j)?.stringValue ?? "",
-                                       url: urls.atIndex(j)?.stringValue ?? "", active: j == active))
-                    }
-                }
+            var msg = ""
+            var out: [Tab]? = nil
+            if let app = self.chromeApp() {
+                let err = ErrorBox()
+                app.delegate = err
+                out = RealWorld.readChrome(app)
+                if let e = err.last { msg = e; out = nil }
+                else if out == nil { msg = "chrome read failed" }
             }
-            let msg = err.map { "\($0[NSAppleScript.errorNumber] ?? "") \($0[NSAppleScript.errorMessage] ?? "")" } ?? ""
             DispatchQueue.main.async {
                 self.chromeBusy = false
                 self.tabError = msg
-                if err == nil { self.tabs = out }
+                if let out { self.tabs = out }
                 self.onChange?()
                 if self.chromeAgain { self.chromeAgain = false; self.readTabs() }
             }
         }
-    }
-
-    private func script(_ src: String) {
-        var err: NSDictionary?
-        _ = NSAppleScript(source: src)?.executeAndReturnError(&err)
-        if let err { FileHandle.standardError.write("switcher: applescript \(err)\n".data(using: .utf8)!) }
     }
 
     private func focus(_ pid: Int32, _ win: Win?) {
@@ -237,23 +280,15 @@ final class RealWorld: World {
         case .activateWindow(let p, let w):
             focus(p, wins[p]?.first { $0.id == w })
         case .activateTab(let t):
-            if let c = NSRunningApplication.runningApplications(withBundleIdentifier: chromeBundle).first { bump(c.processIdentifier); rebuild() }
+            if let c = userChrome() { bump(c.processIdentifier); rebuild() }
             for i in tabs.indices where tabs[i].window == t.window { tabs[i].active = tabs[i].id == t.id }
             asq.async {
-                self.script("""
-                tell application id "com.google.Chrome"
-                  set w to window id \(t.window)
-                  set i to 0
-                  repeat with x in tabs of w
-                    set i to i + 1
-                    if (id of x as text) is "\(t.id)" then exit repeat
-                  end repeat
-                  set active tab index of w to i
-                  set index of w to 1
-                end tell
-                """)
+                if let app = self.chromeApp(), let (w, _, i) = RealWorld.findTab(app, t) {
+                    w.setValue(i, forKey: "activeTabIndex")
+                    w.setValue(1, forKey: "index")
+                }
                 DispatchQueue.main.async {
-                    guard let c = NSRunningApplication.runningApplications(withBundleIdentifier: chromeBundle).first else { return }
+                    guard let c = userChrome() else { return }
                     var psn = ProcessSerialNumber()
                     _ = GetProcessForPID(c.processIdentifier, &psn)
                     _ = _SLPSSetFrontProcessWithOptions(&psn, 0, 0x200)
@@ -275,16 +310,9 @@ final class RealWorld: World {
             tabs.removeAll { $0.window == t.window && $0.id == t.id }
             onChange?()
             asq.async {
-                self.script("""
-                tell application id "com.google.Chrome"
-                  repeat with x in tabs of window id \(t.window)
-                    if (id of x as text) is "\(t.id)" then
-                      close x
-                      exit repeat
-                    end if
-                  end repeat
-                end tell
-                """)
+                if let app = self.chromeApp(), let (_, tab, _) = RealWorld.findTab(app, t) {
+                    _ = tab.perform(NSSelectorFromString("close"))
+                }
                 DispatchQueue.main.async { self.readTabs() }
             }
         case .quit(let p):
@@ -311,6 +339,14 @@ final class RealWorld: World {
                 self.onChange?()
             }
         }.resume()
+        return nil
+    }
+}
+
+final class ErrorBox: NSObject, SBApplicationDelegate {
+    var last: String?
+    func eventDidFail(_ event: UnsafePointer<AppleEvent>, withError error: Error) -> Any? {
+        last = "\((error as NSError).code) \(error.localizedDescription)"
         return nil
     }
 }
