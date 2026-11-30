@@ -31,6 +31,14 @@ install: $(APP)
 	@sed "s|HOME|$(HOME)|g" com.jhickner.switcher.plist > $(AGENT)
 	launchctl bootstrap gui/$$(id -u) $(AGENT)
 
+install-bcg: $(APP)
+	ssh bcg 'launchctl bootout gui/$$(id -u)/com.jhickner.switcher 2>/dev/null; mkdir -p Applications .local/bin .config/switcher Library/LaunchAgents'
+	rsync -a --delete $(APP)/ bcg:Applications/Switcher.app/
+	sed "s|HOME|__HOME__|g" com.jhickner.switcher.plist | ssh bcg 'sed "s|__HOME__|$$HOME|g" > Library/LaunchAgents/com.jhickner.switcher.plist; \
+		ln -sf $$HOME/Applications/Switcher.app/Contents/MacOS/switcher .local/bin/switcher; \
+		[ -f .config/switcher/config.json ] || echo "{\"activation\": \"command\"}" > .config/switcher/config.json; \
+		launchctl bootstrap gui/$$(id -u) Library/LaunchAgents/com.jhickner.switcher.plist'
+
 uninstall:
 	-launchctl bootout gui/$$(id -u)/com.jhickner.switcher 2>/dev/null
 	rm -f $(AGENT) $(HOME)/.local/bin/switcher
@@ -39,4 +47,4 @@ uninstall:
 clean:
 	rm -rf build
 
-.PHONY: all pilot install uninstall clean
+.PHONY: all pilot install install-bcg uninstall clean
