@@ -1,0 +1,190 @@
+import Cocoa
+import CoreText
+
+setvbuf(stdout, nil, _IOLBF, 0)
+
+let usage = """
+usage: switcher [options]
+       switcher ctl COMMAND...
+
+A compact ⌥Tab app switcher.
+
+Keys while ⌥ is held:
+  Tab / ⇧Tab, ↑ / ↓   move            `   open or close the Drawer
+  →  list Chrome tabs or an app's windows   ←  back to apps
+  W  close window or tab     Q  quit app       M  move between Desk and Drawer
+  N  never show the app      P  pop a tab out into its own row, or fold it back
+  Z  undo the last M, N or P                   Esc  cancel     release ⌥  switch
+
+Config: ~/.config/switcher/config.json (reloaded on each ⌥Tab)
+  desk, drawer   bundle ids pinned to each group; other apps go to the Desk
+                 when they have windows and to the Drawer when they don't
+  never          bundle ids never shown
+  popOut         Chrome tab rules matched against the URL without its scheme,
+                 e.g. "mail.google.com/*", "linear.app/*"
+  hintDelay      seconds before key hints appear (0.7)
+  showDelay      seconds before the panel appears, so a quick ⌥Tab just flips (0.06)
+  appearance     "light", "dark" or "system"
+
+Options:
+  --config PATH   config file
+  --socket PATH   control socket (default ~/Library/Caches/switcher/ctl.sock)
+  --pilot         fake world, manual clock, no key tap (for the pilot)
+  --dry           real world, but record switches and closes instead of doing them
+  --no-tap        don't capture ⌥Tab
+  -h, --help      this help
+
+ctl commands:
+  ping | state | key NAME... | hover ID | click ID | icon ID ACTION
+  shot PATH [bare] | clock +MS | clock settle | reset FIXTURE | refresh | reload | quit
+  key names: \(Key.allCases.map { $0.rawValue }.joined(separator: " "))
+"""
+
+var args = Array(CommandLine.arguments.dropFirst())
+func opt(_ name: String) -> String? {
+    guard let i = args.firstIndex(of: name), i + 1 < args.count else { return nil }
+    let v = args[i + 1]
+    args.removeSubrange(i...(i + 1))
+    return v
+}
+func flag(_ name: String) -> Bool {
+    guard let i = args.firstIndex(of: name) else { return false }
+    args.remove(at: i)
+    return true
+}
+
+if flag("-h") || flag("--help") { print(usage); exit(0) }
+
+let home = NSHomeDirectory()
+let socketPath = opt("--socket") ?? home + "/Library/Caches/switcher/ctl.sock"
+let configPath = opt("--config") ?? home + "/.config/switcher/config.json"
+
+if args.first == "ctl" {
+    let line = args.dropFirst().joined(separator: " ")
+    guard let out = ctlSend(socketPath, line) else {
+        FileHandle.standardError.write("switcher: not running (\(socketPath))\n".data(using: .utf8)!)
+        exit(2)
+    }
+    print(out, terminator: "")
+    exit(out.hasPrefix("error") ? 1 : 0)
+}
+
+let pilot = flag("--pilot")
+let dry = flag("--dry")
+let noTap = flag("--no-tap") || pilot
+
+if ctlSend(socketPath, "ping") != nil {
+    FileHandle.standardError.write("switcher: already running (\(socketPath))\n".data(using: .utf8)!)
+    exit(0)
+}
+
+if let fonts = Bundle.main.resourceURL?.appendingPathComponent("fonts"),
+   let files = try? FileManager.default.contentsOfDirectory(at: fonts, includingPropertiesForKeys: nil) {
+    for f in files where f.pathExtension == "ttf" { CTFontManagerRegisterFontsForURL(f as CFURL, .process, nil) }
+}
+
+let app = NSApplication.shared
+app.setActivationPolicy(.accessory)
+
+let store = ConfigStore(path: configPath)
+let clock: Clock = pilot ? ManualClock() : RealClock()
+let fake = FakeWorld()
+let real: RealWorld? = pilot ? nil : RealWorld()
+real?.dry = dry
+let world: World = real ?? fake
+let controller = Controller(world: world, store: store, clock: clock)
+let panelHost = PanelHost(c: controller)
+let keyTap = KeyTap(c: controller)
+var trustTimer: Timer?
+
+func startTap() {
+    if noTap { return }
+    if AXIsProcessTrusted() && keyTap.start() {
+        real?.refresh()
+        return
+    }
+    let prompt = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
+    _ = AXIsProcessTrustedWithOptions([prompt: true] as CFDictionary)
+    trustTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { t in
+        if AXIsProcessTrusted() && keyTap.start() {
+            t.invalidate()
+            real?.refresh()
+        }
+    }
+}
+
+func handle(_ line: String) -> String {
+    let parts = line.split(separator: " ").map(String.init)
+    guard let cmd = parts.first else { return "error: empty" }
+    let rest = Array(parts.dropFirst())
+    switch cmd {
+    case "ping":
+        return "ok"
+    case "state":
+        var extra: [String: Any] = ["trusted": AXIsProcessTrusted(), "tap": keyTap.active, "pilot": pilot, "dry": dry,
+                                    "panelVisible": panelHost.panel.isVisible]
+        if let m = clock as? ManualClock { extra["timers"] = m.pendingCount }
+        if let real { extra["tabError"] = real.tabError; extra["tabs"] = real.tabs.count; extra["apps"] = real.apps.map { $0.name } }
+        if let real { extra["windows"] = real.apps.reduce(0) { $0 + $1.windows.count } }
+        return controller.stateJSON(extra: extra)
+    case "key":
+        for k in rest {
+            guard let key = Key(rawValue: k) else { return "error: unknown key \(k)" }
+            controller.key(key)
+        }
+        return "ok"
+    case "hover":
+        let id = rest.first ?? "none"
+        if id == "none" { controller.hover = nil } else { controller.setHover(id, true) }
+        return "ok"
+    case "click":
+        guard let id = rest.first else { return "error: click ID" }
+        controller.click(id)
+        return "ok"
+    case "icon":
+        guard rest.count == 2 else { return "error: icon ID ACTION" }
+        controller.iconAction(rest[0], rest[1])
+        return "ok"
+    case "shot":
+        guard let p = rest.first else { return "error: shot PATH" }
+        return panelHost.snapshot(p, backdrop: rest.count < 2)
+    case "clock":
+        guard let m = clock as? ManualClock else { return "error: real clock" }
+        guard let a = rest.first else { return "error: clock +MS|settle" }
+        if a == "settle" { m.settle() } else if a.hasPrefix("+"), let ms = Int(a.dropFirst()) { m.advance(ms) } else { return "error: clock +MS|settle" }
+        return "ok"
+    case "reset":
+        guard pilot, let p = rest.first, let data = FileManager.default.contents(atPath: p) else { return "error: reset FIXTURE (pilot only)" }
+        do {
+            let f = try JSONDecoder().decode(Fixture.self, from: data)
+            if controller.open { controller.closePanel() }
+            fake.load(f)
+            store.config = f.config ?? Config()
+            store.save()
+            controller.undo = []
+            controller.applyAppearance()
+            controller.build()
+            return "ok"
+        } catch { return "error: \(error)" }
+    case "refresh":
+        world.refresh()
+        return "ok"
+    case "reload":
+        store.load()
+        controller.applyAppearance()
+        controller.build()
+        return "ok"
+    case "quit":
+        DispatchQueue.main.async { exit(0) }
+        return "ok"
+    default:
+        return "error: unknown command \(cmd)"
+    }
+}
+
+let server = CtlServer(path: socketPath, handler: handle)
+if !server.start() { FileHandle.standardError.write("switcher: can't listen on \(socketPath)\n".data(using: .utf8)!) }
+startTap()
+real?.refresh()
+print("switcher ready pid \(getpid()) socket \(socketPath)\(pilot ? " pilot" : "")")
+app.run()

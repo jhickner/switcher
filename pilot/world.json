@@ -1,0 +1,283 @@
+{
+ "front": 100,
+ "apps": [
+  {
+   "pid": 100,
+   "bundle": "com.google.Chrome",
+   "name": "Chrome",
+   "windows": [
+    {
+     "id": 11,
+     "title": "AltTab alternatives - Google Search",
+     "minimized": false
+    },
+    {
+     "id": 12,
+     "title": "Inbox (3)",
+     "minimized": false
+    }
+   ],
+   "hidden": false
+  },
+  {
+   "pid": 101,
+   "bundle": "so.stencil.tern",
+   "name": "tern",
+   "windows": [
+    {
+     "id": 21,
+     "title": "~/src/harness",
+     "minimized": false
+    },
+    {
+     "id": 22,
+     "title": "~/working/switcher",
+     "minimized": false
+    }
+   ],
+   "hidden": false
+  },
+  {
+   "pid": 102,
+   "bundle": "com.todesktop.2601167vjw8xe",
+   "name": "Paper",
+   "windows": [
+    {
+     "id": 31,
+     "title": "Switcher",
+     "minimized": false
+    }
+   ],
+   "hidden": false
+  },
+  {
+   "pid": 103,
+   "bundle": "com.apple.MobileSMS",
+   "name": "Messages",
+   "windows": [
+    {
+     "id": 41,
+     "title": "Rochel",
+     "minimized": false
+    }
+   ],
+   "hidden": false
+  },
+  {
+   "pid": 104,
+   "bundle": "com.apple.Notes",
+   "name": "Notes",
+   "windows": [
+    {
+     "id": 51,
+     "title": "Groceries",
+     "minimized": false
+    }
+   ],
+   "hidden": false
+  },
+  {
+   "pid": 105,
+   "bundle": "com.apple.finder",
+   "name": "Finder",
+   "windows": [
+    {
+     "id": 61,
+     "title": "Downloads",
+     "minimized": false
+    }
+   ],
+   "hidden": false
+  },
+  {
+   "pid": 106,
+   "bundle": "com.spotify.client",
+   "name": "Spotify",
+   "windows": [
+    {
+     "id": 71,
+     "title": "Discover Weekly",
+     "minimized": false
+    }
+   ],
+   "hidden": false
+  },
+  {
+   "pid": 107,
+   "bundle": "com.apple.systempreferences",
+   "name": "System Settings",
+   "windows": [
+    {
+     "id": 81,
+     "title": "Keyboard",
+     "minimized": false
+    }
+   ],
+   "hidden": false
+  },
+  {
+   "pid": 108,
+   "bundle": "com.apple.Preview",
+   "name": "Preview",
+   "windows": [
+    {
+     "id": 91,
+     "title": "lease-2026.pdf",
+     "minimized": false
+    }
+   ],
+   "hidden": false
+  },
+  {
+   "pid": 109,
+   "bundle": "com.apple.iCal",
+   "name": "Calendar",
+   "windows": [
+    {
+     "id": 95,
+     "title": "Week",
+     "minimized": false
+    }
+   ],
+   "hidden": false
+  },
+  {
+   "pid": 110,
+   "bundle": "com.apple.dt.Xcode",
+   "name": "Xcode",
+   "windows": [
+    {
+     "id": 99,
+     "title": "switcher.xcodeproj",
+     "minimized": false
+    }
+   ],
+   "hidden": false
+  },
+  {
+   "pid": 111,
+   "bundle": "at.obdev.LaunchBar",
+   "name": "LaunchBar",
+   "windows": [],
+   "hidden": false
+  }
+ ],
+ "tabs": [
+  {
+   "window": 1,
+   "id": 201,
+   "title": "AltTab alternatives - Google Search",
+   "url": "https://www.google.com/search?q=alttab",
+   "active": true
+  },
+  {
+   "window": 1,
+   "id": 202,
+   "title": "Inbox (3)",
+   "url": "https://mail.google.com/mail/u/0/#inbox",
+   "active": false
+  },
+  {
+   "window": 1,
+   "id": 203,
+   "title": "Harness",
+   "url": "http://localhost:4501/",
+   "active": false
+  },
+  {
+   "window": 1,
+   "id": 204,
+   "title": "Sprint 42",
+   "url": "https://linear.app/team/cycle/42",
+   "active": false
+  },
+  {
+   "window": 1,
+   "id": 205,
+   "title": "lwouis/alt-tab-macos",
+   "url": "https://github.com/lwouis/alt-tab-macos",
+   "active": false
+  },
+  {
+   "window": 2,
+   "id": 210,
+   "title": "Doc 1",
+   "url": "https://docs.example.com/1",
+   "active": true
+  },
+  {
+   "window": 2,
+   "id": 211,
+   "title": "Doc 2",
+   "url": "https://docs.example.com/2",
+   "active": false
+  },
+  {
+   "window": 2,
+   "id": 212,
+   "title": "Doc 3",
+   "url": "https://docs.example.com/3",
+   "active": false
+  },
+  {
+   "window": 2,
+   "id": 213,
+   "title": "Doc 4",
+   "url": "https://docs.example.com/4",
+   "active": false
+  },
+  {
+   "window": 2,
+   "id": 214,
+   "title": "Doc 5",
+   "url": "https://docs.example.com/5",
+   "active": false
+  },
+  {
+   "window": 2,
+   "id": 215,
+   "title": "Doc 6",
+   "url": "https://docs.example.com/6",
+   "active": false
+  },
+  {
+   "window": 2,
+   "id": 216,
+   "title": "Doc 7",
+   "url": "https://docs.example.com/7",
+   "active": false
+  },
+  {
+   "window": 2,
+   "id": 217,
+   "title": "Doc 8",
+   "url": "https://docs.example.com/8",
+   "active": false
+  },
+  {
+   "window": 2,
+   "id": 218,
+   "title": "Doc 9",
+   "url": "https://docs.example.com/9",
+   "active": false
+  }
+ ],
+ "config": {
+  "desk": [],
+  "drawer": [
+   "com.spotify.client",
+   "com.apple.systempreferences",
+   "com.apple.Preview",
+   "com.apple.iCal",
+   "com.apple.dt.Xcode"
+  ],
+  "never": [],
+  "popOut": [
+   "mail.google.com/*",
+   "localhost:4501/*"
+  ],
+  "hintDelay": 0.7,
+  "showDelay": 0.06,
+  "appearance": "light"
+ }
+}

@@ -1,0 +1,354 @@
+import SwiftUI
+
+struct Palette {
+    var ink: Color
+    var detail: Color
+    var hover: Color
+    var glass: Color
+    var border: Color
+    var hairline: Color
+    var tree: Color
+    var capFill: Color
+    var capBorder: Color
+    var tint: Color
+    var box: Color
+
+    static let blue = Color(red: 0x1E / 255, green: 0x5E / 255, blue: 1)
+
+    static let light = Palette(
+        ink: Color(red: 0x16 / 255, green: 0x18 / 255, blue: 0x1D / 255),
+        detail: Color(red: 0x8C / 255, green: 0x90 / 255, blue: 0x99 / 255),
+        hover: Color(red: 0x16 / 255, green: 0x18 / 255, blue: 0x1D / 255).opacity(0.055),
+        glass: Color.white.opacity(0.86),
+        border: Color.black.opacity(0.12),
+        hairline: Color.black.opacity(0.08),
+        tree: Color.black.opacity(0.16),
+        capFill: Color.black.opacity(0.04),
+        capBorder: Color.black.opacity(0.13),
+        tint: blue.opacity(0.08),
+        box: Color.black.opacity(0.035))
+
+    static let dark = Palette(
+        ink: Color(red: 0xEC / 255, green: 0xEE / 255, blue: 0xF2 / 255),
+        detail: Color(red: 0x8E / 255, green: 0x93 / 255, blue: 0x9C / 255),
+        hover: Color.white.opacity(0.07),
+        glass: Color(red: 0.11, green: 0.115, blue: 0.13).opacity(0.84),
+        border: Color.white.opacity(0.14),
+        hairline: Color.white.opacity(0.09),
+        tree: Color.white.opacity(0.2),
+        capFill: Color.white.opacity(0.06),
+        capBorder: Color.white.opacity(0.16),
+        tint: blue.opacity(0.22),
+        box: Color.white.opacity(0.04))
+}
+
+enum Fonts {
+    static func name(_ size: CGFloat = 13) -> Font { .custom("Inter-Medium", size: size) }
+    static func body(_ size: CGFloat = 12) -> Font { .custom("Inter-Regular", size: size) }
+    static func mono(_ size: CGFloat = 11) -> Font { .system(size: size, weight: .medium, design: .monospaced) }
+}
+
+struct PanelView: View {
+    @ObservedObject var c: Controller
+
+    var p: Palette { c.dark ? .dark : .light }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            VStack(spacing: 1) {
+                ForEach(c.blocks) { b in
+                    BlockView(c: c, b: b, p: p).zIndex(c.hover == b.id ? 1 : 0)
+                }
+            }
+            .padding(.top, 5)
+            .padding(.bottom, 2)
+            Rectangle().fill(p.hairline).frame(height: 1)
+            FooterView(c: c, p: p).frame(height: 30)
+        }
+        .padding(.horizontal, 5)
+        .padding(.bottom, 2)
+        .frame(width: panelWidth, height: c.height, alignment: .top)
+        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(p.glass))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(p.border, lineWidth: 0.5))
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+}
+
+struct BlockView: View {
+    @ObservedObject var c: Controller
+    let b: Block
+    let p: Palette
+
+    var body: some View {
+        switch b {
+        case .row(let r):
+            RowView(c: c, r: r, p: p)
+        case .hairline:
+            Rectangle().fill(p.hairline).frame(height: 1).frame(height: 9)
+        case .box(let rows, let more):
+            VStack(spacing: 1) {
+                ForEach(rows) { r in RowView(c: c, r: r, p: p).zIndex(c.hover == r.id ? 1 : 0) }
+                if more > 0 {
+                    HStack {
+                        Text("\(more) more \(rows.first?.kind == .window ? "windows" : "tabs")").font(Fonts.body(12)).foregroundColor(p.detail)
+                        Spacer()
+                    }
+                    .padding(.leading, 35)
+                    .frame(height: 20)
+                }
+            }
+            .padding(.vertical, 4)
+            .padding(.horizontal, 3)
+            .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(p.box))
+            .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(p.hairline, lineWidth: 0.5))
+        }
+    }
+}
+
+struct AppIcon: View {
+    let image: NSImage?
+    let size: CGFloat
+    let fallback: String
+    var tint: Color = .gray
+
+    var body: some View {
+        if let image {
+            Image(nsImage: image).resizable().interpolation(.high).frame(width: size, height: size)
+        } else {
+            Image(systemName: fallback).font(.system(size: size * 0.8)).foregroundColor(tint).frame(width: size, height: size)
+        }
+    }
+}
+
+struct RowView: View {
+    @ObservedObject var c: Controller
+    let r: Row
+    let p: Palette
+
+    var selected: Bool { c.sel == r.id }
+    var hovered: Bool { c.hover == r.id && !selected && r.selectable }
+    var ink: Color { selected ? .white : p.ink }
+    var detail: Color { selected ? Color.white.opacity(0.72) : p.detail }
+
+    var body: some View {
+        HStack(spacing: 0) {
+            leading
+            Text(r.name)
+                .font(r.drawer && r.kind == .app ? Fonts.body(13) : Fonts.name(13))
+                .foregroundColor(r.drawer && r.kind == .app && !selected ? ink.opacity(0.86) : ink)
+                .strikethrough(r.struck, color: ink)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .layoutPriority(1)
+            if !r.detail.isEmpty && r.name.count < 28 {
+                Text(r.detail)
+                    .font(Fonts.body(12))
+                    .foregroundColor(detail)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .padding(.leading, 8)
+            }
+            Spacer(minLength: 8)
+            trailing.fixedSize().layoutPriority(2)
+        }
+        .padding(.horizontal, 8)
+        .frame(height: r.height)
+        .background(
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .fill(selected ? Palette.blue : hovered ? p.hover : r.kind == .header ? p.tint : .clear)
+        )
+        .opacity(r.struck ? 0.38 : 1)
+        .contentShape(Rectangle())
+        .onHover { c.setHover(r.id, $0) }
+        .onTapGesture { c.click(r.id) }
+    }
+
+    @ViewBuilder var leading: some View {
+        switch r.kind {
+        case .app, .header:
+            AppIcon(image: c.world.icon(r.bundle), size: 18, fallback: "app")
+                .padding(.trailing, 9)
+        case .popped:
+            Color.clear.frame(width: 27, height: r.height)
+                .overlay(Tree(last: r.treeLast, color: selected ? Color.white.opacity(0.5) : p.tree).frame(width: 27, height: r.height + 2))
+            AppIcon(image: c.world.favicon(r.host), size: 14, fallback: "globe", tint: detail)
+                .padding(.trailing, 9)
+        case .tab:
+            ZStack {
+                if r.marked {
+                    Image(systemName: "arrow.up.forward.square")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundColor(selected ? .white : Palette.blue)
+                }
+            }
+            .frame(width: 18)
+            .padding(.trailing, 6)
+            AppIcon(image: c.world.favicon(r.host), size: 14, fallback: "globe", tint: detail)
+                .padding(.trailing, 9)
+        case .window:
+            Color.clear.frame(width: 24)
+            AppIcon(image: c.world.icon(r.bundle), size: 14, fallback: "macwindow")
+                .padding(.trailing, 9)
+        case .more:
+            EmptyView()
+        }
+    }
+
+    @ViewBuilder var trailing: some View {
+        if selected && c.hints {
+            HStack(spacing: 4) {
+                ForEach(c.actions(r), id: \.0) { a in Cap(text: a.0, onBlue: true, p: p) }
+            }
+        } else if r.fresh {
+            Pill(text: "New", selected: selected)
+        } else if selected && r.kind == .tab {
+            Pill(text: r.marked ? "P  fold back" : "P  pop out", selected: true)
+        } else if hovered && (r.kind == .app || r.kind == .header) {
+            HStack(spacing: 2) {
+                HoverIcon(c: c, id: r.id, symbol: r.drawer ? "tray.and.arrow.up" : "tray.and.arrow.down", action: "move",
+                          tip: r.drawer ? "Move \(r.name) to Desk" : "Move \(r.name) to Drawer", key: "M", p: p)
+                HoverIcon(c: c, id: r.id, symbol: "eye.slash", action: "never", tip: "Never show \(r.name)", key: "N", p: p)
+                HoverIcon(c: c, id: r.id, symbol: "xmark", action: "close", tip: "Close window", key: "W", p: p)
+            }
+        } else if hovered && (r.kind == .tab || r.kind == .popped) {
+            HStack(spacing: 2) {
+                HoverIcon(c: c, id: r.id, symbol: r.kind == .popped || r.marked ? "arrow.down.right.square" : "arrow.up.forward.square",
+                          action: "pop", tip: r.kind == .popped || r.marked ? "Fold back into Chrome" : "Pop out", key: "P", p: p)
+                HoverIcon(c: c, id: r.id, symbol: "xmark", action: "close", tip: "Close tab", key: "W", p: p)
+            }
+        } else if hovered && r.kind == .window {
+            HoverIcon(c: c, id: r.id, symbol: "xmark", action: "close", tip: "Close window", key: "W", p: p)
+        } else if !r.count.isEmpty {
+            Text(r.count).font(Fonts.body(11)).monospacedDigit().foregroundColor(detail)
+        }
+    }
+}
+
+struct Tree: View {
+    let last: Bool
+    let color: Color
+
+    var body: some View {
+        Canvas { ctx, size in
+            let x: CGFloat = 9.5
+            var path = Path()
+            path.move(to: CGPoint(x: x, y: 1))
+            path.addLine(to: CGPoint(x: x, y: last ? size.height / 2 : size.height))
+            path.move(to: CGPoint(x: x, y: size.height / 2))
+            path.addLine(to: CGPoint(x: x + 8, y: size.height / 2))
+            ctx.stroke(path, with: .color(color), lineWidth: 1)
+        }
+    }
+}
+
+struct Cap: View {
+    let text: String
+    let onBlue: Bool
+    let p: Palette
+
+    var body: some View {
+        Text(text)
+            .font(Fonts.mono(10.5))
+            .foregroundColor(onBlue ? .white : p.ink)
+            .frame(minWidth: 18, minHeight: 18)
+            .padding(.horizontal, text.count > 1 ? 4 : 0)
+            .background(RoundedRectangle(cornerRadius: 4.5, style: .continuous).fill(onBlue ? Color.white.opacity(0.2) : p.capFill))
+            .overlay(RoundedRectangle(cornerRadius: 4.5, style: .continuous).strokeBorder(onBlue ? Color.clear : p.capBorder, lineWidth: 0.5))
+    }
+}
+
+struct Pill: View {
+    let text: String
+    let selected: Bool
+
+    var body: some View {
+        Text(text)
+            .font(Fonts.name(11))
+            .foregroundColor(selected ? .white : Palette.blue)
+            .padding(.horizontal, 7)
+            .frame(height: 18)
+            .background(Capsule().fill(selected ? Color.white.opacity(0.2) : Palette.blue.opacity(0.1)))
+    }
+}
+
+struct HoverIcon: View {
+    @ObservedObject var c: Controller
+    let id: String
+    let symbol: String
+    let action: String
+    let tip: String
+    let key: String
+    let p: Palette
+    @State private var over = false
+
+    var body: some View {
+        Image(systemName: symbol)
+            .font(.system(size: 11.5, weight: .medium))
+            .foregroundColor(p.ink.opacity(over ? 0.9 : 0.6))
+            .frame(width: 22, height: 20)
+            .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(over ? p.hover.opacity(2) : .clear))
+            .contentShape(Rectangle())
+            .onHover { over = $0 }
+            .onTapGesture { c.iconAction(id, action) }
+            .overlay(alignment: .bottomTrailing) {
+                if over {
+                    HStack(spacing: 8) {
+                        Text(tip).font(Fonts.name(11.5)).foregroundColor(.white)
+                        Text(key).font(Fonts.mono(10)).foregroundColor(.white.opacity(0.55))
+                    }
+                    .padding(.horizontal, 9)
+                    .frame(height: 24)
+                    .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color(white: 0.09)))
+                    .fixedSize()
+                    .offset(x: 6, y: -24)
+                    .allowsHitTesting(false)
+                }
+            }
+    }
+}
+
+struct FooterView: View {
+    @ObservedObject var c: Controller
+    let p: Palette
+
+    var body: some View {
+        HStack(spacing: 0) {
+            switch c.footer {
+            case .info(let left, let key, let label):
+                Text(left).font(Fonts.body(12)).foregroundColor(p.detail)
+                Spacer(minLength: 8)
+                Cap(text: key, onBlue: false, p: p)
+                Text(label).font(Fonts.body(12)).foregroundColor(p.detail).padding(.leading, 6)
+            case .hints(let items):
+                ForEach(Array(items.enumerated()), id: \.offset) { i, a in
+                    if i > 0 { Spacer(minLength: 6) }
+                    Text(a.0).font(Fonts.mono(11)).foregroundColor(p.ink)
+                    Text(a.1).font(Fonts.body(12)).foregroundColor(p.detail).padding(.leading, 5).lineLimit(1)
+                }
+            case .toast(let t):
+                Image(systemName: t.icon)
+                    .font(.system(size: 13))
+                    .foregroundColor(t.icon.hasPrefix("eye") ? p.ink : Palette.blue)
+                    .padding(.trailing, 7)
+                Text(t.text).font(Fonts.name(12)).foregroundColor(p.ink).lineLimit(1).truncationMode(.tail).layoutPriority(1)
+                if !t.sub.isEmpty {
+                    Text(t.mono ? "  " + t.sub : " · " + t.sub)
+                        .font(t.mono ? Fonts.mono(10.5) : Fonts.body(12))
+                        .foregroundColor(p.detail)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
+                Spacer(minLength: 8)
+                if t.undo {
+                    HStack(spacing: 6) {
+                        Cap(text: "Z", onBlue: false, p: p)
+                        Text("Undo").font(Fonts.body(12)).foregroundColor(p.detail)
+                    }
+                    .fixedSize()
+                    .layoutPriority(2)
+                }
+            }
+        }
+        .padding(.horizontal, 8)
+    }
+}
