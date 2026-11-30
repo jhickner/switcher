@@ -37,6 +37,11 @@ func attr<T>(_ e: AXUIElement, _ a: String) -> T? {
 final class RealWorld: World {
     var apps: [AppEntry] = []
     var tabs: [Tab] = []
+    var channels: [Chan] = []
+    var slackError = ""
+    let slack = SlackReader()
+    private let slq = DispatchQueue(label: "switcher.slack", qos: .userInitiated)
+    private var slackBusy = false
     var onChange: (() -> Void)?
     var log: [String] = []
     var dry = false
@@ -78,6 +83,7 @@ final class RealWorld: World {
             guard let self, let a = n.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
             self.readWindows([a.processIdentifier])
             if a.bundleIdentifier == chromeBundle { self.readTabs() }
+            if a.bundleIdentifier == slackBundle { self.readSlack() }
         }
         for name in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification,
                      NSWorkspace.didHideApplicationNotification, NSWorkspace.didUnhideApplicationNotification] {
@@ -137,6 +143,29 @@ final class RealWorld: World {
         onChange?()
         readWindows(apps.map { $0.pid })
         readTabs()
+        readSlack()
+    }
+
+    private func slackApp() -> NSRunningApplication? {
+        NSRunningApplication.runningApplications(withBundleIdentifier: slackBundle).first { !$0.isTerminated }
+    }
+
+    func readSlack() {
+        guard AXIsProcessTrusted(), let s = slackApp() else {
+            if !channels.isEmpty { channels = []; onChange?() }
+            return
+        }
+        if slackBusy { return }
+        slackBusy = true
+        let p = s.processIdentifier
+        slq.async {
+            let got = self.slack.read(p)
+            DispatchQueue.main.async {
+                self.slackBusy = false
+                self.slackError = got == nil ? "slack sidebar not found" : ""
+                if let got, got != self.channels { self.channels = got; self.onChange?() }
+            }
+        }
     }
 
     private static func read(_ pid: Int32) -> [(Win, AXUIElement)] {
@@ -294,6 +323,16 @@ final class RealWorld: World {
                     _ = _SLPSSetFrontProcessWithOptions(&psn, 0, 0x200)
                     c.activate()
                     self.readTabs()
+                }
+            }
+        case .activateChannel(let p, let c):
+            channels.removeAll { $0.id == c.id }
+            slq.async {
+                _ = self.slack.press(p, c.id)
+                DispatchQueue.main.async {
+                    let ws = self.wins[p] ?? []
+                    self.focus(p, ws.first { !$0.minimized } ?? ws.first)
+                    self.onChange?()
                 }
             }
         case .closeWindow(let p, let w):

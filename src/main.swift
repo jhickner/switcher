@@ -128,6 +128,8 @@ func handle(_ line: String) -> String {
                                     "panelVisible": panelHost.panel.isVisible]
         if let m = clock as? ManualClock { extra["timers"] = m.pendingCount }
         if let real { extra["tabError"] = real.tabError; extra["tabs"] = real.tabs.count; extra["apps"] = real.apps.map { $0.name } }
+        if let real { extra["slackError"] = real.slackError }
+        extra["channels"] = world.channels.map { ["id": $0.id, "name": $0.name, "detail": $0.detail] }
         if let real { extra["windows"] = real.apps.reduce(0) { $0 + $1.windows.count } }
         extra["tabList"] = world.tabs.map { ["window": $0.window, "id": $0.id, "active": $0.active, "host": $0.host] }
         return controller.stateJSON(extra: extra)
@@ -196,6 +198,13 @@ func handle(_ line: String) -> String {
         controller.applyAppearance()
         controller.build()
         return "ok"
+    case "ax":
+        guard rest.count == 3, let d = Int(rest[1]) else { return "error: ax BUNDLE DEPTH PATH" }
+        return axDump(bundle: rest[0], depth: d, path: rest[2])
+    case "axpress":
+        guard let real, let id = rest.first, let s = NSRunningApplication.runningApplications(withBundleIdentifier: slackBundle).first else { return "error: axpress DOMID (slack running)" }
+        let ok = real.slack.pressAny(s.processIdentifier, id)
+        return ok ? "ok" : "error: not found"
     case "quit":
         DispatchQueue.main.async { exit(0) }
         return "ok"

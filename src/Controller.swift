@@ -6,7 +6,7 @@ enum Key: String, CaseIterable {
     case up, down, left, right, grave, w, q, m, n, p, z, esc, ret = "return", release
 }
 
-enum Kind: String { case app, popped, header, tab, window, more }
+enum Kind: String { case app, popped, header, tab, window, channel, more }
 
 struct Row: Identifiable, Equatable {
     var id: String
@@ -17,6 +17,7 @@ struct Row: Identifiable, Equatable {
     var pid: Int32 = 0
     var bundle = ""
     var tab: Tab?
+    var chan: Chan?
     var wid: UInt32 = 0
     var drawer = false
     var struck = false
@@ -29,7 +30,7 @@ struct Row: Identifiable, Equatable {
     var height: CGFloat {
         switch kind {
         case .app, .header: return drawer ? 26 : 28
-        case .popped, .tab, .window: return 24
+        case .popped, .tab, .window, .channel: return 24
         case .more: return 20
         }
     }
@@ -201,6 +202,14 @@ final class Controller: ObservableObject {
                         ids.append(id)
                         byID[id] = pr
                     }
+                    let chans = app.bundle == slackBundle ? world.channels : []
+                    for (i, ch) in chans.enumerated() {
+                        let id = "s:\(ch.id)"
+                        let cr = Row(id: id, kind: .channel, name: ch.name, detail: ch.detail, pid: app.pid, bundle: app.bundle, chan: ch, drawer: inDrawer, treeLast: i == chans.count - 1)
+                        blocks.append(.row(cr))
+                        ids.append(id)
+                        byID[id] = cr
+                    }
                 }
             }
             byID[rid] = r
@@ -332,6 +341,7 @@ final class Controller: ObservableObject {
         case .app, .header: world.perform(.activateApp(r.pid))
         case .popped, .tab: if let t = r.tab { world.perform(.activateTab(t)) }
         case .window: world.perform(.activateWindow(r.pid, r.wid))
+        case .channel: if let ch = r.chan { world.perform(.activateChannel(r.pid, ch)) }
         case .more: break
         }
     }
@@ -388,7 +398,7 @@ final class Controller: ObservableObject {
         case .popped: return [("W", "Close tab"), ("P", "Fold back")]
         case .tab: return [("W", "Close tab"), ("P", r.marked ? "Fold back" : "Pop out")]
         case .window: return [("W", "Close window")]
-        case .more: return []
+        case .channel, .more: return []
         }
     }
 
@@ -418,7 +428,7 @@ final class Controller: ObservableObject {
         case .window:
             world.perform(.closeWindow(r.pid, r.wid))
             toast = Toast(icon: "xmark.circle.fill", text: "Closed " + short(r.name), undo: false)
-        case .more: break
+        case .channel, .more: break
         }
         build()
     }

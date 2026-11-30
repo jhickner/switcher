@@ -32,6 +32,7 @@ enum Act {
     case activateApp(Int32)
     case activateWindow(Int32, UInt32)
     case activateTab(Tab)
+    case activateChannel(Int32, Chan)
     case closeWindow(Int32, UInt32)
     case closeTab(Tab)
     case quit(Int32)
@@ -41,6 +42,7 @@ enum Act {
         case .activateApp(let p): return "activate app \(p)"
         case .activateWindow(let p, let w): return "activate window \(p) \(w)"
         case .activateTab(let t): return "activate tab \(t.window) \(t.id)"
+        case .activateChannel(_, let c): return "activate channel \(c.id)"
         case .closeWindow(let p, let w): return "close window \(p) \(w)"
         case .closeTab(let t): return "close tab \(t.window) \(t.id)"
         case .quit(let p): return "quit \(p)"
@@ -51,6 +53,7 @@ enum Act {
 protocol World: AnyObject {
     var apps: [AppEntry] { get }
     var tabs: [Tab] { get }
+    var channels: [Chan] { get }
     var frontPID: Int32 { get }
     var onChange: (() -> Void)? { get set }
     var log: [String] { get }
@@ -77,12 +80,14 @@ struct Fixture: Codable {
     var front: Int32
     var apps: [AppEntry]
     var tabs: [Tab]
+    var channels: [Chan]?
     var config: Config?
 }
 
 final class FakeWorld: World {
     var apps: [AppEntry] = []
     var tabs: [Tab] = []
+    var channels: [Chan] = []
     var frontPID: Int32 = 0
     var onChange: (() -> Void)?
     var log: [String] = []
@@ -92,6 +97,7 @@ final class FakeWorld: World {
     func load(_ f: Fixture) {
         apps = f.apps
         tabs = f.tabs
+        channels = f.channels ?? []
         frontPID = f.front
         log = []
         refreshes = 0
@@ -111,6 +117,10 @@ final class FakeWorld: World {
                 frontPID = apps[c].pid
                 apps.insert(apps.remove(at: c), at: 0)
             }
+        case .activateChannel(let p, let c):
+            channels.removeAll { $0.id == c.id }
+            if let i = apps.firstIndex(where: { $0.pid == p }) { apps.insert(apps.remove(at: i), at: 0) }
+            frontPID = p
         case .closeWindow(let p, let w):
             if let i = apps.firstIndex(where: { $0.pid == p }) { apps[i].windows.removeAll { $0.id == w } }
         case .closeTab(let t):

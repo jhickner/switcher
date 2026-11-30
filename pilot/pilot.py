@@ -380,8 +380,34 @@ def g_live(_):
     print("    live: %d rows, %d tabs, tabError=%r, shot %s" % (len(st["rows"]), st["tabs"], st["tabError"], p))
 
 
+def g_slack(c):
+    w = json.load(open(WORLD))
+    w["apps"].insert(1, {"pid": 300, "bundle": "com.tinyspeck.slackmacgap", "name": "Slack", "hidden": False,
+                         "windows": [{"id": 30, "title": "general - Acme - Slack", "minimized": False}]})
+    w["channels"] = [{"id": "C01AAAAAAA", "name": "penske-env-deployments", "detail": "new messages", "dm": False},
+                     {"id": "D02BBBBBBB", "name": "Tom Berg", "detail": "DM · 2 new", "dm": True}]
+    f = os.path.join(os.path.dirname(c.config), "slack.json")
+    json.dump(w, open(f, "w"))
+    c.send("reset " + f)
+    st = c.key("opt-tab")
+    i = ids(st).index("a:com.tinyspeck.slackmacgap")
+    check(ids(st)[i + 1:i + 3] == ["s:C01AAAAAAA", "s:D02BBBBBBB"], "unread channels sit under Slack", st)
+    r = row(st, "s:D02BBBBBBB")
+    check(r["kind"] == "channel" and r["name"] == "Tom Berg" and r["detail"] == "DM · 2 new", "channel row shows name and count", st)
+    while c.state()["sel"] != "s:D02BBBBBBB":
+        c.key("tab")
+    st = c.clock("settle")
+    check(st["footer"] == "" or "Close" not in st["footer"], "channel rows offer no close/pop hints", st)
+    os.makedirs(OUT, exist_ok=True)
+    c.send("shot " + os.path.join(OUT, "10-slack.png"))
+    st = c.key("release")
+    check(st["log"] == ["activate channel D02BBBBBBB"], "release on a channel jumps to it", st)
+    check("s:D02BBBBBBB" not in ids(c.key("opt-tab")), "jumped channel drops off as read", None)
+    c.key("esc")
+
+
 GROUPS = dict(open=g_open, quick=g_quick, nav=g_nav, drawer=g_drawer, tabs=g_tabs, windows=g_windows,
-              actions=g_actions, hints=g_hints, mouse=g_mouse, config=g_config, activation=g_activation, shots=g_shots)
+              actions=g_actions, hints=g_hints, mouse=g_mouse, config=g_config, activation=g_activation, shots=g_shots, slack=g_slack)
 OPT_IN = dict(live=g_live)
 
 

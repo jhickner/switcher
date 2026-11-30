@@ -185,6 +185,14 @@ struct RowView: View {
             .padding(.trailing, 6)
             AppIcon(image: c.world.favicon(r.host), size: 14, fallback: "globe", tint: detail)
                 .padding(.trailing, 9)
+        case .channel:
+            Color.clear.frame(width: 27, height: r.height)
+                .overlay(Tree(last: r.treeLast, color: selected ? Color.white.opacity(0.5) : p.tree).frame(width: 27, height: r.height + 2))
+            Image(systemName: r.chan?.dm == true ? "person.fill" : "number")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundColor(selected ? .white : Palette.blue)
+                .frame(width: 14, height: 14)
+                .padding(.trailing, 9)
         case .window:
             Color.clear.frame(width: 24)
             AppIcon(image: c.world.icon(r.bundle), size: 14, fallback: "macwindow")
