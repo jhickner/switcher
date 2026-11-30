@@ -10,6 +10,7 @@ struct Config: Codable, Equatable {
     var hintDelay: Double = 0.7
     var showDelay: Double = 0.06
     var appearance: String = "light"
+    var activation: String = "option"
 
     init() {}
 
@@ -22,7 +23,10 @@ struct Config: Codable, Equatable {
         hintDelay = try c.decodeIfPresent(Double.self, forKey: .hintDelay) ?? 0.7
         showDelay = try c.decodeIfPresent(Double.self, forKey: .showDelay) ?? 0.06
         appearance = try c.decodeIfPresent(String.self, forKey: .appearance) ?? "light"
+        activation = try c.decodeIfPresent(String.self, forKey: .activation) ?? "option"
     }
+
+    var usesCommand: Bool { ["command", "cmd", "⌘"].contains(activation.lowercased()) }
 
     func group(_ bundle: String, hasWindows: Bool) -> Group {
         if drawer.contains(bundle) { return .drawer }

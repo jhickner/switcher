@@ -7,16 +7,16 @@ let usage = """
 usage: switcher [options]
        switcher ctl COMMAND...
 
-A compact ⌥Tab app switcher.
+A compact ⌥Tab (or ⌘Tab) app switcher.
 
-Keys while ⌥ is held:
+Keys while ⌥ (or ⌘) is held:
   Tab / ⇧Tab, ↑ / ↓   move            `   open or close the Drawer
   →  list Chrome tabs or an app's windows   ←  back to apps
   W  close window or tab     Q  quit app       M  move between Desk and Drawer
   N  never show the app      P  pop a tab out into its own row, or fold it back
   Z  undo the last M, N or P                   Esc  cancel     release ⌥  switch
 
-Config: ~/.config/switcher/config.json (reloaded on each ⌥Tab)
+Config: ~/.config/switcher/config.json (reloaded on each open)
   desk, drawer   bundle ids pinned to each group; other apps go to the Desk
                  when they have windows and to the Drawer when they don't
   never          bundle ids never shown
@@ -25,17 +25,20 @@ Config: ~/.config/switcher/config.json (reloaded on each ⌥Tab)
   hintDelay      seconds before key hints appear (0.7)
   showDelay      seconds before the panel appears, so a quick ⌥Tab just flips (0.06)
   appearance     "light", "dark" or "system"
+  activation     "option" for ⌥Tab (default) or "command" for ⌘Tab, which
+                 takes over from the macOS app switcher
 
 Options:
   --config PATH   config file
   --socket PATH   control socket (default ~/Library/Caches/switcher/ctl.sock)
   --pilot         fake world, manual clock, no key tap (for the pilot)
   --dry           real world, but record switches and closes instead of doing them
-  --no-tap        don't capture ⌥Tab
+  --no-tap        don't capture the activation keys
   -h, --help      this help
 
 ctl commands:
   ping | state | key NAME... | hover ID | click ID | icon ID ACTION
+  event down|up|flags KEYCODE [cmd,opt,shift,ctrl]  run a synthetic key event through the tap
   shot PATH [bare] | clock +MS | clock settle | reset FIXTURE | refresh | reload | quit
   key names: \(Key.allCases.map { $0.rawValue }.joined(separator: " "))
 """
@@ -134,6 +137,24 @@ func handle(_ line: String) -> String {
             controller.key(key)
         }
         return "ok"
+    case "event":
+        guard rest.count >= 2, let code = UInt16(rest[1]) else { return "error: event down|up|flags KEYCODE [MODS]" }
+        let mods = rest.count > 2 ? rest[2].split(separator: ",").map(String.init) : []
+        var f: CGEventFlags = []
+        for m in mods {
+            switch m {
+            case "cmd": f.insert(.maskCommand)
+            case "opt": f.insert(.maskAlternate)
+            case "shift": f.insert(.maskShift)
+            case "ctrl": f.insert(.maskControl)
+            default: return "error: unknown modifier \(m)"
+            }
+        }
+        guard let ev = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: rest[0] == "down") else { return "error: event" }
+        if rest[0] == "flags" { ev.type = .flagsChanged }
+        ev.flags = f
+        let t: CGEventType = rest[0] == "flags" ? .flagsChanged : (rest[0] == "down" ? .keyDown : .keyUp)
+        return keyTap.handle(t, ev) == nil ? "swallowed" : "passed"
     case "hover":
         let id = rest.first ?? "none"
         if id == "none" { controller.hover = nil } else { controller.setHover(id, true) }

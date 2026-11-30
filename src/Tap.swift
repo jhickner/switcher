@@ -43,18 +43,22 @@ final class KeyTap {
         }
     }
 
-    private func handle(_ type: CGEventType, _ ev: CGEvent) -> Unmanaged<CGEvent>? {
+    func handle(_ type: CGEventType, _ ev: CGEvent) -> Unmanaged<CGEvent>? {
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
             if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
             return Unmanaged.passUnretained(ev)
         }
         let f = ev.flags
+        let code = Int(ev.getIntegerValueField(.keyboardEventKeycode))
+        if code == kVK_Tab && type == .keyDown && !c.open { c.store.reloadIfChanged() }
+        let cmd = c.config.usesCommand
+        let mod: CGEventFlags = cmd ? .maskCommand : .maskAlternate
+        let other: CGEventFlags = cmd ? .maskAlternate : .maskCommand
         if type == .flagsChanged {
-            if c.open && !f.contains(.maskAlternate) { c.key(.release) }
+            if c.open && !f.contains(mod) { c.key(.release) }
             return Unmanaged.passUnretained(ev)
         }
-        let code = Int(ev.getIntegerValueField(.keyboardEventKeycode))
-        if code == kVK_Tab && f.contains(.maskAlternate) && !f.contains(.maskCommand) && !f.contains(.maskControl) {
+        if code == kVK_Tab && f.contains(mod) && !f.contains(other) && !f.contains(.maskControl) {
             if type == .keyDown { c.key(f.contains(.maskShift) ? .optShiftTab : .optTab) }
             return nil
         }

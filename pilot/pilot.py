@@ -288,6 +288,41 @@ def g_config(c):
     c.key("esc")
 
 
+def g_activation(c):
+    c.reset()
+    ev = lambda *a: c.send("event " + " ".join(a))
+    check(ev("down", "48", "opt") == "swallowed", "option: ⌥Tab is swallowed")
+    check(c.state()["open"], "option: ⌥Tab opens the panel")
+    ev("up", "48", "opt")
+    check(ev("flags", "58") == "passed", "option: releasing ⌥ passes through")
+    st = c.state()
+    check(not st["open"] and st["log"] == ["activate app 101"], "option: release ⌥ switches", st)
+    check(ev("down", "48", "cmd") == "passed", "option: ⌘Tab left to macOS")
+    check(not c.state()["open"], "option: ⌘Tab doesn't open the panel")
+    c.reset()
+    cfg = json.load(open(c.config))
+    cfg["activation"] = "command"
+    with open(c.config, "w") as f:
+        json.dump(cfg, f)
+    os.utime(c.config, (time.time() + 2, time.time() + 2))
+    check(ev("down", "48", "cmd") == "swallowed", "command: ⌘Tab is swallowed")
+    st = c.state()
+    check(st["open"] and st["sel"] == "a:so.stencil.tern", "command: ⌘Tab opens on the previous app", st)
+    check(ev("up", "48", "cmd") == "swallowed", "command: ⌘Tab key-up swallowed")
+    check(ev("down", "48", "cmd,shift") == "swallowed", "command: ⌘⇧Tab swallowed")
+    check(ev("down", "125", "cmd") == "swallowed", "command: panel keys swallowed while ⌘ held")
+    check(ev("down", "13", "cmd") == "swallowed", "command: ⌘W goes to the panel, not the app")
+    check(ev("down", "48", "opt") == "swallowed", "command: open panel still eats Tab")
+    ev("flags", "55", "cmd")
+    check(c.state()["open"], "command: panel stays open while ⌘ held")
+    check(ev("flags", "55") == "passed", "command: releasing ⌘ passes through")
+    st = c.state()
+    check(not st["open"] and len(st["log"]) >= 1 and st["log"][-1].startswith("activate"), "command: release ⌘ switches", st)
+    check(ev("down", "48", "opt") == "passed", "command: ⌥Tab left alone")
+    check(ev("down", "12", "cmd") == "passed", "command: ⌘Q passes when closed")
+    check(ev("down", "48", "cmd,ctrl") == "passed", "command: ⌃⌘Tab passes")
+
+
 def g_shots(c):
     os.makedirs(OUT, exist_ok=True)
     def shot(name):
@@ -346,7 +381,7 @@ def g_live(_):
 
 
 GROUPS = dict(open=g_open, quick=g_quick, nav=g_nav, drawer=g_drawer, tabs=g_tabs, windows=g_windows,
-              actions=g_actions, hints=g_hints, mouse=g_mouse, config=g_config, shots=g_shots)
+              actions=g_actions, hints=g_hints, mouse=g_mouse, config=g_config, activation=g_activation, shots=g_shots)
 OPT_IN = dict(live=g_live)
 
 
