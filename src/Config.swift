@@ -9,7 +9,7 @@ struct Config: Codable, Equatable {
     var popOut: [String] = []
     var hintDelay: Double = 0.7
     var showDelay: Double = 0.06
-    var appearance: String = "light"
+    var appearance: String = "system"
     var activation: String = "option"
 
     init() {}
@@ -22,7 +22,7 @@ struct Config: Codable, Equatable {
         popOut = try c.decodeIfPresent([String].self, forKey: .popOut) ?? []
         hintDelay = try c.decodeIfPresent(Double.self, forKey: .hintDelay) ?? 0.7
         showDelay = try c.decodeIfPresent(Double.self, forKey: .showDelay) ?? 0.06
-        appearance = try c.decodeIfPresent(String.self, forKey: .appearance) ?? "light"
+        appearance = try c.decodeIfPresent(String.self, forKey: .appearance) ?? "system"
         activation = try c.decodeIfPresent(String.self, forKey: .activation) ?? "option"
     }
 

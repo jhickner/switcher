@@ -85,7 +85,9 @@ final class Controller: ObservableObject {
     @Published var drawerOpen = false
     @Published var expanded: Int32?
     @Published var shown = false
-    @Published var dark = false
+    @Published var dark = false { didSet { if dark != oldValue { onAppearance?() } } }
+    var systemDark: () -> Bool = { NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua }
+    var onAppearance: (() -> Void)?
 
     var open = false
     var nav: [String] = []
@@ -119,10 +121,10 @@ final class Controller: ObservableObject {
     var config: Config { store.config }
 
     func applyAppearance() {
-        switch config.appearance {
+        switch config.appearance.lowercased() {
         case "dark": dark = true
-        case "system": dark = NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-        default: dark = false
+        case "light": dark = false
+        default: dark = systemDark()
         }
     }
 

@@ -406,8 +406,37 @@ def g_slack(c):
     c.key("esc")
 
 
+def g_appearance(c):
+    w = json.load(open(WORLD))
+    w["config"]["appearance"] = "system"
+    f = os.path.join(os.path.dirname(c.config), "system.json")
+    json.dump(w, open(f, "w"))
+    c.send("system light")
+    c.send("reset " + f)
+    os.makedirs(OUT, exist_ok=True)
+    st = c.key("opt-tab", "grave")
+    check(not st["dark"] and not st["fxDark"], "system light: panel light", st)
+    c.send("shot " + os.path.join(OUT, "11-light.png"))
+    c.send("system dark")
+    st = c.state()
+    check(st["open"] and st["dark"] and st["fxDark"], "system turns dark while open: panel flips live", st)
+    c.send("shot " + os.path.join(OUT, "12-dark.png"))
+    c.send("system light")
+    st = c.state()
+    check(not st["dark"] and not st["fxDark"], "system back to light: panel flips back", st)
+    c.key("esc")
+    w["config"]["appearance"] = "light"
+    json.dump(w, open(f, "w"))
+    c.send("system dark")
+    c.send("reset " + f)
+    check(not c.key("opt-tab")["dark"], "appearance light pins light over a dark system", None)
+    c.key("esc")
+    c.send("system light")
+
+
 GROUPS = dict(open=g_open, quick=g_quick, nav=g_nav, drawer=g_drawer, tabs=g_tabs, windows=g_windows,
-              actions=g_actions, hints=g_hints, mouse=g_mouse, config=g_config, activation=g_activation, shots=g_shots, slack=g_slack)
+              actions=g_actions, hints=g_hints, mouse=g_mouse, config=g_config, activation=g_activation, shots=g_shots, slack=g_slack,
+              appearance=g_appearance)
 OPT_IN = dict(live=g_live)
 
 

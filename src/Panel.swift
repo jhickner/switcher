@@ -39,10 +39,16 @@ final class PanelHost {
         c.onShow = { [weak self] in self?.show() }
         c.onHide = { [weak self] in self?.panel.orderOut(nil) }
         c.onLayout = { [weak self] in self?.layout() }
+        c.onAppearance = { [weak self] in self?.restyle() }
+    }
+
+    func restyle() {
+        fx.appearance = NSAppearance(named: c.dark ? .darkAqua : .aqua)
+        if panel.isVisible { panel.invalidateShadow() }
     }
 
     func show() {
-        fx.appearance = NSAppearance(named: c.dark ? .darkAqua : .aqua)
+        restyle()
         let mouse = NSEvent.mouseLocation
         let screen = NSScreen.screens.first { $0.frame.contains(mouse) } ?? NSScreen.main ?? NSScreen.screens[0]
         let v = screen.visibleFrame

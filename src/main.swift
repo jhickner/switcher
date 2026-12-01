@@ -24,7 +24,8 @@ Config: ~/.config/switcher/config.json (reloaded on each open)
                  e.g. "mail.google.com/*", "linear.app/*"
   hintDelay      seconds before key hints appear (0.7)
   showDelay      seconds before the panel appears, so a quick ⌥Tab just flips (0.06)
-  appearance     "light", "dark" or "system"
+  appearance     "system" (default) follows the macOS Light/Dark/Auto setting
+                 live; "light" or "dark" pins one
   activation     "option" for ⌥Tab (default) or "command" for ⌘Tab, which
                  takes over from the macOS app switcher
 
@@ -97,6 +98,14 @@ real?.dry = dry
 let world: World = real ?? fake
 let controller = Controller(world: world, store: store, clock: clock)
 let panelHost = PanelHost(c: controller)
+var sysOverride: Bool?
+if pilot { controller.systemDark = { sysOverride ?? false } }
+let appearanceKVO = pilot ? nil : app.observe(\.effectiveAppearance) { _, _ in DispatchQueue.main.async { controller.applyAppearance() } }
+if !pilot {
+    DistributedNotificationCenter.default().addObserver(forName: Notification.Name("AppleInterfaceThemeChangedNotification"), object: nil, queue: .main) { _ in
+        controller.applyAppearance()
+    }
+}
 let keyTap = KeyTap(c: controller)
 var trustTimer: Timer?
 
@@ -125,7 +134,8 @@ func handle(_ line: String) -> String {
         return "ok"
     case "state":
         var extra: [String: Any] = ["trusted": AXIsProcessTrusted(), "tap": keyTap.active, "pilot": pilot, "dry": dry,
-                                    "panelVisible": panelHost.panel.isVisible]
+                                    "panelVisible": panelHost.panel.isVisible,
+                                    "fxDark": panelHost.fx.appearance?.name == .darkAqua]
         if let m = clock as? ManualClock { extra["timers"] = m.pendingCount }
         if let real { extra["tabError"] = real.tabError; extra["tabs"] = real.tabs.count; extra["apps"] = real.apps.map { $0.name } }
         if let real { extra["slackError"] = real.slackError }
@@ -192,6 +202,11 @@ func handle(_ line: String) -> String {
         } catch { return "error: \(error)" }
     case "refresh":
         world.refresh()
+        return "ok"
+    case "system":
+        guard pilot, let a = rest.first, ["dark", "light"].contains(a) else { return "error: system dark|light (pilot only)" }
+        sysOverride = a == "dark"
+        controller.applyAppearance()
         return "ok"
     case "reload":
         store.load()

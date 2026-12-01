@@ -12,6 +12,9 @@ struct Palette {
     var capBorder: Color
     var tint: Color
     var box: Color
+    var sel: Color
+    var accent: Color
+    var drawerInk: Double
 
     static let blue = Color(red: 0x1E / 255, green: 0x5E / 255, blue: 1)
 
@@ -26,7 +29,10 @@ struct Palette {
         capFill: Color.black.opacity(0.04),
         capBorder: Color.black.opacity(0.13),
         tint: blue.opacity(0.08),
-        box: Color.black.opacity(0.035))
+        box: Color.black.opacity(0.035),
+        sel: blue,
+        accent: blue,
+        drawerInk: 0.86)
 
     static let dark = Palette(
         ink: Color(red: 0xEC / 255, green: 0xEE / 255, blue: 0xF2 / 255),
@@ -38,8 +44,11 @@ struct Palette {
         tree: Color.white.opacity(0.2),
         capFill: Color.white.opacity(0.06),
         capBorder: Color.white.opacity(0.16),
-        tint: blue.opacity(0.22),
-        box: Color.white.opacity(0.04))
+        tint: Color(red: 0x5B / 255, green: 0x8C / 255, blue: 1).opacity(0.14),
+        box: Color.white.opacity(0.04),
+        sel: Color(red: 0x2A / 255, green: 0x5C / 255, blue: 0xEC / 255),
+        accent: Color(red: 0x6E / 255, green: 0x9A / 255, blue: 1),
+        drawerInk: 0.76)
 }
 
 enum Fonts {
@@ -135,7 +144,7 @@ struct RowView: View {
             leading
             Text(r.name)
                 .font(r.drawer && r.kind == .app ? Fonts.body(13) : Fonts.name(13))
-                .foregroundColor(r.drawer && r.kind == .app && !selected ? ink.opacity(0.86) : ink)
+                .foregroundColor(r.drawer && r.kind == .app && !selected ? ink.opacity(p.drawerInk) : ink)
                 .strikethrough(r.struck, color: ink)
                 .lineLimit(1)
                 .truncationMode(.tail)
@@ -155,7 +164,7 @@ struct RowView: View {
         .frame(height: r.height)
         .background(
             RoundedRectangle(cornerRadius: 7, style: .continuous)
-                .fill(selected ? Palette.blue : hovered ? p.hover : r.kind == .header ? p.tint : .clear)
+                .fill(selected ? p.sel : hovered ? p.hover : r.kind == .header ? p.tint : .clear)
         )
         .opacity(r.struck ? 0.38 : 1)
         .contentShape(Rectangle())
@@ -178,7 +187,7 @@ struct RowView: View {
                 if r.marked {
                     Image(systemName: "arrow.up.forward.square")
                         .font(.system(size: 12, weight: .semibold))
-                        .foregroundColor(selected ? .white : Palette.blue)
+                        .foregroundColor(selected ? .white : p.accent)
                 }
             }
             .frame(width: 18)
@@ -190,7 +199,7 @@ struct RowView: View {
                 .overlay(Tree(last: r.treeLast, color: selected ? Color.white.opacity(0.5) : p.tree).frame(width: 27, height: r.height + 2))
             Image(systemName: r.chan?.dm == true ? "person.fill" : "number")
                 .font(.system(size: 11, weight: .semibold))
-                .foregroundColor(selected ? .white : Palette.blue)
+                .foregroundColor(selected ? .white : p.accent)
                 .frame(width: 14, height: 14)
                 .padding(.trailing, 9)
         case .window:
@@ -208,9 +217,9 @@ struct RowView: View {
                 ForEach(c.actions(r), id: \.0) { a in Cap(text: a.0, onBlue: true, p: p) }
             }
         } else if r.fresh {
-            Pill(text: "New", selected: selected)
+            Pill(text: "New", selected: selected, p: p)
         } else if selected && r.kind == .tab {
-            Pill(text: r.marked ? "P  fold back" : "P  pop out", selected: true)
+            Pill(text: r.marked ? "P  fold back" : "P  pop out", selected: true, p: p)
         } else if hovered && (r.kind == .app || r.kind == .header) {
             HStack(spacing: 2) {
                 HoverIcon(c: c, id: r.id, symbol: r.drawer ? "tray.and.arrow.up" : "tray.and.arrow.down", action: "move",
@@ -268,14 +277,15 @@ struct Cap: View {
 struct Pill: View {
     let text: String
     let selected: Bool
+    let p: Palette
 
     var body: some View {
         Text(text)
             .font(Fonts.name(11))
-            .foregroundColor(selected ? .white : Palette.blue)
+            .foregroundColor(selected ? .white : p.accent)
             .padding(.horizontal, 7)
             .frame(height: 18)
-            .background(Capsule().fill(selected ? Color.white.opacity(0.2) : Palette.blue.opacity(0.1)))
+            .background(Capsule().fill(selected ? Color.white.opacity(0.2) : p.accent.opacity(0.12)))
     }
 }
 
@@ -336,7 +346,7 @@ struct FooterView: View {
             case .toast(let t):
                 Image(systemName: t.icon)
                     .font(.system(size: 13))
-                    .foregroundColor(t.icon.hasPrefix("eye") ? p.ink : Palette.blue)
+                    .foregroundColor(t.icon.hasPrefix("eye") ? p.ink : p.accent)
                     .padding(.trailing, 7)
                 Text(t.text).font(Fonts.name(12)).foregroundColor(p.ink).lineLimit(1).truncationMode(.tail).layoutPriority(1)
                 if !t.sub.isEmpty {
