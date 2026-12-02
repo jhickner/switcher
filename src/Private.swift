@@ -21,3 +21,9 @@ func makeKey(_ psn: inout ProcessSerialNumber, _ wid: CGWindowID) {
         _ = SLPSPostEventRecordTo(&psn, p.baseAddress!)
     }
 }
+
+@_silgen_name("CGSSetSymbolicHotKeyEnabled") func CGSSetSymbolicHotKeyEnabled(_ hotKey: Int, _ enabled: Bool) -> CGError
+
+func nativeCommandTab(_ on: Bool) {
+    for k in [1, 2] { _ = CGSSetSymbolicHotKeyEnabled(k, on) }
+}

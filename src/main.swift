@@ -232,5 +232,23 @@ let server = CtlServer(path: socketPath, handler: handle)
 if !server.start() { FileHandle.standardError.write("switcher: can't listen on \(socketPath)\n".data(using: .utf8)!) }
 startTap()
 real?.refresh()
+var nativeTimer: Timer?
+var signalSources: [DispatchSourceSignal] = []
+if !noTap {
+    func syncNative() { nativeCommandTab(!(store.config.usesCommand && keyTap.active)) }
+    atexit { nativeCommandTab(true) }
+    for s in [SIGTERM, SIGINT, SIGHUP] {
+        signal(s, SIG_IGN)
+        let src = DispatchSource.makeSignalSource(signal: s, queue: .main)
+        src.setEventHandler { exit(0) }
+        src.resume()
+        signalSources.append(src)
+    }
+    syncNative()
+    nativeTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { _ in
+        store.reloadIfChanged()
+        syncNative()
+    }
+}
 print("switcher ready pid \(getpid()) socket \(socketPath)\(pilot ? " pilot" : "")")
 app.run()
