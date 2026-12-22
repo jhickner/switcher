@@ -17,7 +17,8 @@ Keys while ⌥ (or ⌘) is held:
   ←  to the previous column, or back to apps
   Scroll wheel   scroll the tabs of the window under the pointer; sideways
                  scrolls the columns when they don't all fit
-  W  close window or tab     Q  quit app       M  move between Desk and Drawer
+  W  close window or tab     ⇧W  on a tab in a column, close its whole window
+  Q  quit app                M  move between Desk and Drawer
   N  never show the app      P  pop a tab out into its own row, or fold it back
   Z  undo the last M, N or P                   Esc  cancel     release ⌥  switch
 
@@ -43,8 +44,8 @@ Options:
   -h, --help      this help
 
 ctl commands:
-  ping | state | key NAME... | hover ID | click ID | icon ID ACTION | scroll COLUMN|columns N
-  event down|up|flags KEYCODE [cmd,opt,shift,ctrl]  run a synthetic key event through the tap
+  ping | state | key NAME... | hover ID [ACTION] | click ID | icon ID ACTION | scroll COLUMN|columns N
+  event down|up|flags KEYCODE [cmd,opt,shift,ctrl,repeat]  run a synthetic key event through the tap
   shot PATH [bare] | clock +MS | clock settle | reset FIXTURE | refresh | reload | quit
   key names: \(Key.allCases.map { $0.rawValue }.joined(separator: " "))
 """
@@ -164,11 +165,13 @@ func handle(_ line: String) -> String {
         guard rest.count >= 2, let code = UInt16(rest[1]) else { return "error: event down|up|flags KEYCODE [MODS]" }
         let mods = rest.count > 2 ? rest[2].split(separator: ",").map(String.init) : []
         var f: CGEventFlags = []
+        var again = false
         for m in mods {
             switch m {
             case "cmd": f.insert(.maskCommand)
             case "opt": f.insert(.maskAlternate)
             case "shift": f.insert(.maskShift)
+            case "repeat": again = true
             case "ctrl": f.insert(.maskControl)
             default: return "error: unknown modifier \(m)"
             }
@@ -176,10 +179,12 @@ func handle(_ line: String) -> String {
         guard let ev = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: rest[0] == "down") else { return "error: event" }
         if rest[0] == "flags" { ev.type = .flagsChanged }
         ev.flags = f
+        if again { ev.setIntegerValueField(.keyboardEventAutorepeat, value: 1) }
         let t: CGEventType = rest[0] == "flags" ? .flagsChanged : (rest[0] == "down" ? .keyDown : .keyUp)
         return keyTap.handle(t, ev) == nil ? "swallowed" : "passed"
     case "hover":
         let id = rest.first ?? "none"
+        controller.hoverIcon = rest.count > 1 ? id + " " + rest[1] : nil
         if id == "none" { controller.hover = nil } else { controller.setHover(id, true) }
         return "ok"
     case "scroll":

@@ -36,6 +36,7 @@ enum Act {
     case activateChannel(Int32, Chan)
     case closeWindow(Int32, UInt32)
     case closeTab(Tab)
+    case closeTabWindow(Int)
     case quit(Int32)
 
     var text: String {
@@ -46,6 +47,7 @@ enum Act {
         case .activateChannel(_, let c): return "activate channel \(c.id)"
         case .closeWindow(let p, let w): return "close window \(p) \(w)"
         case .closeTab(let t): return "close tab \(t.window) \(t.id)"
+        case .closeTabWindow(let w): return "close tab window \(w)"
         case .quit(let p): return "quit \(p)"
         }
     }
@@ -126,6 +128,8 @@ final class FakeWorld: World {
             if let i = apps.firstIndex(where: { $0.pid == p }) { apps[i].windows.removeAll { $0.id == w } }
         case .closeTab(let t):
             tabs.removeAll { $0.window == t.window && $0.id == t.id }
+        case .closeTabWindow(let w):
+            tabs.removeAll { $0.window == w }
         case .quit(let p):
             apps.removeAll { $0.pid == p }
         }

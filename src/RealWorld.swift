@@ -55,6 +55,7 @@ final class RealWorld: World {
     private let asq = DispatchQueue(label: "switcher.as", qos: .userInitiated)
     private var chromeBusy = false
     private var chromeAgain = false
+    private var closing: [Int: Date] = [:]
     private var landing: (tab: Tab, until: Date)?
     private var axBusy = false
     private var favs: [String: NSImage] = [:]
@@ -276,7 +277,8 @@ final class RealWorld: World {
             DispatchQueue.main.async {
                 self.chromeBusy = false
                 self.tabError = msg
-                if let out { self.tabs = out }
+                self.closing = self.closing.filter { $0.value > Date() }
+                if let out { self.tabs = out.filter { self.closing[$0.id] == nil } }
                 self.onChange?()
                 if self.chromeAgain { self.chromeAgain = false; self.readTabs() }
             }
@@ -360,6 +362,7 @@ final class RealWorld: World {
                 }
             }
         case .closeTab(let t):
+            closing[t.id] = Date().addingTimeInterval(2)
             tabs.removeAll { $0.window == t.window && $0.id == t.id }
             onChange?()
             asq.async {
@@ -367,6 +370,19 @@ final class RealWorld: World {
                     _ = tab.perform(NSSelectorFromString("close"))
                 }
                 DispatchQueue.main.async { self.readTabs() }
+            }
+        case .closeTabWindow(let w):
+            for t in tabs where t.window == w { closing[t.id] = Date().addingTimeInterval(2) }
+            tabs.removeAll { $0.window == w }
+            onChange?()
+            asq.async {
+                if let app = self.chromeApp(), let ws = app.value(forKey: "windows") as? SBElementArray, let win = ws.object(withID: w) as? SBObject {
+                    _ = win.perform(NSSelectorFromString("close"))
+                }
+                DispatchQueue.main.async {
+                    self.readTabs()
+                    if let c = userChrome() { self.readWindows([c.processIdentifier]) }
+                }
             }
         case .quit(let p):
             NSRunningApplication(processIdentifier: p)?.terminate()

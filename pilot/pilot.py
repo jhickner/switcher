@@ -293,6 +293,79 @@ def g_fanout(c):
     c.key("esc")
 
 
+def g_close(c):
+    def world(tabs):
+        for w, n in ((3, 28), (4, 1)):
+            for i in range(n):
+                tabs.append({"window": w, "id": w * 100 + i, "title": "Page %d.%d" % (w, i), "url": "https://site%d.example.com/%d" % (w, i), "active": i == n // 2})
+
+    def begin():
+        tab_world(c, "close", world)
+        return to_chrome(c)
+
+    names = lambda st: [x["id"] for x in st["columns"]]
+    os.makedirs(OUT, exist_ok=True)
+    begin()
+    c.clock("+60")
+    c.key("right", "right", "down")
+    st = c.clock("+700")
+    check(st["sel"] == "l:211" and st["footer"] == "W Close tab  ⇧W Close window  P Pop out", "footer shows both close keys", st)
+    c.send("shot " + os.path.join(OUT, "17-close-hints.png"))
+    st = c.key("w")
+    check(st["log"] == ["close tab 2 211"] and st["sel"] == "l:212" and names(st) == ["c:1", "c:2", "c:3", "c:4"], "W closes the tab, next one selected, columns stay", st)
+    st = c.key("up", "up", "w")
+    check(st["sel"] == "l:217" and st["column"] == 1, "W on the bottom tab selects the one above", st)
+    st = c.key("right", "right", "w")
+    check(st["log"][-1] == "close tab 4 400" and st["sel"] == "l:314" and names(st) == ["c:1", "c:2", "c:3"], "W on a window's only tab goes to the next column over", st)
+    st = c.key("left", "shift-w")
+    check(st["log"][-1] == "close tab window 2" and names(st) == ["c:1", "c:3"] and st["sel"] == "l:314", "⇧W closes the window and selects in the neighbour", st)
+    check(st["toast"]["text"] == "Closed window, 7 tabs" and not st["toast"]["undo"], "toast counts the tabs", st)
+    st = c.key("shift-w")
+    check(st["toast"]["text"] == "Closed window, 28 tabs" and st["sel"] == "l:201" and st["column"] == 0, "⇧W on the last column goes left", st)
+    c.send("shot " + os.path.join(OUT, "18-closed-window.png"))
+    st = c.key("shift-w")
+    check(st["sel"] == "a:com.google.Chrome" and st["open"] and not st["columns"], "last window falls back to the app row", st)
+    c.key("esc")
+
+    begin()
+    c.send("hover g:3 close")
+    c.send("shot " + os.path.join(OUT, "19-close-icon.png"))
+    c.send("icon g:3 close")
+    st = c.state()
+    check(st["log"] == ["close tab window 3"] and names(st) == ["c:1", "c:2", "c:4"] and st["sel"] == "a:com.google.Chrome", "column header icon closes that window", st)
+    c.send("hover none")
+    st = c.key("down", "shift-w")
+    check(st["log"][-1] == "close tab 1 202", "⇧W on a popped row closes just that tab", st)
+    c.key("esc")
+    c.reset()
+    st = c.key("opt-tab", "right", "shift-w")
+    check(st["log"] == ["close window 101 21"], "⇧W on a window row acts like W", st)
+    c.key("esc")
+    c.reset()
+    st = c.key("opt-tab", "tab", "tab", "shift-w")
+    check(st["log"] == ["close window 103 41"], "⇧W on an app row acts like W", st)
+    c.key("esc")
+
+    c.reset()
+    cfg = json.load(open(c.config))
+    cfg["activation"] = "command"
+    with open(c.config, "w") as f:
+        json.dump(cfg, f)
+    os.utime(c.config, (time.time() + 2, time.time() + 2))
+    ev = lambda *a: c.send("event " + " ".join(a))
+    ev("down", "48", "cmd")
+    c.key("up", "up", "up", "right")
+    check(ev("down", "13", "cmd,shift,repeat") == "swallowed" and c.state()["log"] == [], "a held ⇧W doesn't repeat")
+    check(ev("down", "13", "cmd,shift") == "swallowed" and ev("up", "13", "cmd,shift") == "swallowed", "⌘⇧W never reaches the front app")
+    st = c.state()
+    check(st["log"] == ["close tab window 1"] and st["sel"] == "l:210", "⌘⇧W closes the window", st)
+    ev("flags", "56", "cmd")
+    check(c.state()["open"], "letting go of ⇧ keeps the panel open")
+    ev("down", "48", "cmd,shift")
+    check(c.state()["sel"] == "l:218" and len(c.state()["log"]) == 1, "⌘⇧Tab still moves back")
+    c.key("esc")
+
+
 def g_windows(c):
     c.reset()
     st = c.key("opt-tab")
@@ -546,7 +619,7 @@ def g_appearance(c):
     c.send("system light")
 
 
-GROUPS = dict(open=g_open, quick=g_quick, nav=g_nav, drawer=g_drawer, tabs=g_tabs, fanout=g_fanout, windows=g_windows,
+GROUPS = dict(open=g_open, quick=g_quick, nav=g_nav, drawer=g_drawer, tabs=g_tabs, fanout=g_fanout, close=g_close, windows=g_windows,
               actions=g_actions, hints=g_hints, mouse=g_mouse, config=g_config, activation=g_activation, shots=g_shots, slack=g_slack,
               appearance=g_appearance)
 OPT_IN = dict(live=g_live)

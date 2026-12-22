@@ -55,6 +55,10 @@ enum Fonts {
     static func name(_ size: CGFloat = 13) -> Font { .custom("Inter-Medium", size: size) }
     static func body(_ size: CGFloat = 12) -> Font { .custom("Inter-Regular", size: size) }
     static func mono(_ size: CGFloat = 11) -> Font { .system(size: size, weight: .medium, design: .monospaced) }
+    static func key(_ text: String, _ size: CGFloat) -> Text {
+        guard text.hasPrefix("⇧") else { return Text(text).font(mono(size)) }
+        return Text("⇧").font(.system(size: size + 0.5, weight: .medium)).kerning(1) + Text(text.dropFirst()).font(mono(size))
+    }
 }
 
 struct PanelView: View {
@@ -119,7 +123,7 @@ struct FanView: View {
                     ForEach(f.shown) { col in
                         ColumnView(c: c, col: col, p: p)
                             .frame(width: f.columnWidth, height: f.columnHeight, alignment: .top)
-                            .zIndex(col.rows.contains { $0.id == c.hover } ? 1 : 0)
+                            .zIndex(col.rows.contains { $0.id == c.hover } || col.header.id == c.hover ? 1 : 0)
                     }
                 }
                 if f.scrolls {
@@ -158,6 +162,11 @@ struct ColumnView: View {
                 Spacer(minLength: 8)
                 if !col.header.detail.isEmpty { Text(col.header.detail).padding(.trailing, 8) }
                 Text(col.header.count).monospacedDigit()
+                if c.hover == col.header.id && col.header.tab != nil {
+                    HoverIcon(c: c, id: col.header.id, symbol: "xmark", action: "close", tip: "Close window", key: "⇧W", below: true, p: p)
+                        .padding(.leading, 4)
+                        .padding(.trailing, -4)
+                }
             }
             .font(Fonts.body(11))
             .foregroundColor(p.detail)
@@ -168,6 +177,7 @@ struct ColumnView: View {
             .contentShape(Rectangle())
             .onHover { c.setHover(col.header.id, $0) }
             .onTapGesture { c.click(col.header.id) }
+            .zIndex(c.hover == col.header.id ? 1 : 0)
             ForEach(col.rows) { r in ItemView(c: c, r: r, p: p).zIndex(c.hover == r.id ? 1 : 0) }
             if col.above + col.below > 0 {
                 HStack(spacing: 0) {
@@ -383,8 +393,7 @@ struct Cap: View {
     let p: Palette
 
     var body: some View {
-        Text(text)
-            .font(Fonts.mono(10.5))
+        Fonts.key(text, 10.5)
             .foregroundColor(onBlue ? .white : p.ink)
             .frame(minWidth: 18, minHeight: 18)
             .padding(.horizontal, text.count > 1 ? 4 : 0)
@@ -415,8 +424,10 @@ struct HoverIcon: View {
     let action: String
     let tip: String
     let key: String
+    var below = false
     let p: Palette
-    @State private var over = false
+
+    var over: Bool { c.hoverIcon == id + " " + action }
 
     var body: some View {
         Image(systemName: symbol)
@@ -425,19 +436,19 @@ struct HoverIcon: View {
             .frame(width: 22, height: 20)
             .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(over ? p.hover.opacity(2) : .clear))
             .contentShape(Rectangle())
-            .onHover { over = $0 }
+            .onHover { if $0 { c.hoverIcon = id + " " + action } else if over { c.hoverIcon = nil } }
             .onTapGesture { c.iconAction(id, action) }
             .overlay(alignment: .bottomTrailing) {
                 if over {
                     HStack(spacing: 8) {
                         Text(tip).font(Fonts.name(11.5)).foregroundColor(.white)
-                        Text(key).font(Fonts.mono(10)).foregroundColor(.white.opacity(0.55))
+                        Fonts.key(key, 10).foregroundColor(.white.opacity(0.55))
                     }
                     .padding(.horizontal, 9)
                     .frame(height: 24)
                     .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color(white: 0.09)))
                     .fixedSize()
-                    .offset(x: 6, y: -24)
+                    .offset(x: 6, y: below ? 26 : -24)
                     .allowsHitTesting(false)
                 }
             }
@@ -459,7 +470,7 @@ struct FooterView: View {
             case .hints(let items):
                 ForEach(Array(items.enumerated()), id: \.offset) { i, a in
                     if i > 0 { Spacer(minLength: 6) }
-                    Text(a.0).font(Fonts.mono(11)).foregroundColor(p.ink)
+                    Fonts.key(a.0, 11).foregroundColor(p.ink)
                     Text(a.1).font(Fonts.body(12)).foregroundColor(p.detail).padding(.leading, 5).lineLimit(1)
                 }
             case .toast(let t):

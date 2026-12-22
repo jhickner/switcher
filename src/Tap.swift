@@ -31,7 +31,7 @@ final class KeyTap {
         case kVK_DownArrow: return .down
         case kVK_LeftArrow: return .left
         case kVK_RightArrow: return .right
-        case kVK_ANSI_W: return .w
+        case kVK_ANSI_W: return shift ? .shiftW : .w
         case kVK_ANSI_Q: return .q
         case kVK_ANSI_M: return .m
         case kVK_ANSI_N: return .n
@@ -63,7 +63,8 @@ final class KeyTap {
             return nil
         }
         if c.open {
-            if type == .keyDown, let k = KeyTap.map(code, shift: f.contains(.maskShift)) { c.key(k) }
+            if type == .keyDown, let k = KeyTap.map(code, shift: f.contains(.maskShift)),
+               k != .shiftW || ev.getIntegerValueField(.keyboardEventAutorepeat) == 0 { c.key(k) }
             return nil
         }
         return Unmanaged.passUnretained(ev)

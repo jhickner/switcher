@@ -3,7 +3,7 @@ import SwiftUI
 
 enum Key: String, CaseIterable {
     case optTab = "opt-tab", optShiftTab = "opt-shift-tab", tab, shiftTab = "shift-tab"
-    case up, down, left, right, grave, w, q, m, n, p, z, esc, ret = "return", release
+    case up, down, left, right, grave, w, shiftW = "shift-w", q, m, n, p, z, esc, ret = "return", release
 }
 
 enum Kind: String { case app, popped, group, tab, window, channel }
@@ -117,6 +117,7 @@ final class Controller: ObservableObject {
     @Published var blocks: [Block] = []
     @Published var sel: String?
     @Published var hover: String?
+    @Published var hoverIcon: String?
     @Published var hints = false
     @Published var toast: Toast?
     @Published var drawerOpen = false
@@ -395,6 +396,10 @@ final class Controller: ObservableObject {
     private func fallback(_ s: String, _ old: [String]) -> String? {
         if let f = fan, let c = f.columns.first(where: { $0.items.contains { $0.id == s } }), let i = c.items.firstIndex(where: { $0.id == s }) {
             for r in c.items[(i + 1)...] + c.items[..<i].reversed() where exists(r.id) { return r.id }
+            let at = f.columns.firstIndex { $0.id == c.id }!
+            for n in f.columns[(at + 1)...] + f.columns[..<at].reversed() {
+                if let r = ([n.current] + n.items).first(where: { exists($0.id) }) { return r.id }
+            }
             if nav.contains("a:" + c.header.bundle) { return "a:" + c.header.bundle }
         }
         if let i = old.firstIndex(of: s) {
@@ -428,6 +433,7 @@ final class Controller: ObservableObject {
         case .right: stepColumn(1)
         case .left: stepColumn(-1)
         case .w: if let r = row(sel) { close(r) }
+        case .shiftW: if let r = row(sel) { close(r.kind == .tab ? column.map { fan!.columns[$0].header } ?? r : r) }
         case .q: if let r = row(sel) { quit(r) }
         case .m: if let r = row(sel) { moveGroup(r) }
         case .n: if let r = row(sel) { neverShow(r) }
@@ -459,6 +465,7 @@ final class Controller: ObservableObject {
         struck = []
         fresh = []
         hover = nil
+        hoverIcon = nil
         hoverColumn = nil
         scrollRest = .zero
         hints = false
@@ -544,7 +551,7 @@ final class Controller: ObservableObject {
             a.append(("N", "Never show"))
             return a
         case .popped: return [("W", "Close tab"), ("P", "Fold back")]
-        case .tab: return [("W", "Close tab"), ("P", r.marked ? "Fold back" : "Pop out")]
+        case .tab: return [("W", "Close tab"), ("⇧W", "Close window"), ("P", r.marked ? "Fold back" : "Pop out")]
         case .window: return [("W", "Close window")]
         case .channel, .group: return []
         }
@@ -579,7 +586,12 @@ final class Controller: ObservableObject {
         case .window:
             world.perform(.closeWindow(r.pid, r.wid))
             toast = Toast(icon: "xmark.circle.fill", text: "Closed " + short(r.name), undo: false)
-        case .channel, .group: break
+        case .group:
+            guard let t = r.tab else { return }
+            let n = world.tabs.filter { $0.window == t.window }.count
+            world.perform(.closeTabWindow(t.window))
+            toast = Toast(icon: "xmark.circle.fill", text: "Closed window, \(n) \(n == 1 ? "tab" : "tabs")", undo: false)
+        case .channel: break
         }
         build()
     }
