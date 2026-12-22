@@ -4,6 +4,7 @@ import Carbon
 final class KeyTap {
     let c: Controller
     var tap: CFMachPort?
+    var held: Set<Int> = []
 
     init(c: Controller) { self.c = c }
 
@@ -31,7 +32,8 @@ final class KeyTap {
         case kVK_DownArrow: return .down
         case kVK_LeftArrow: return .left
         case kVK_RightArrow: return .right
-        case kVK_ANSI_W: return shift ? .shiftW : .w
+        case kVK_ANSI_W: return .w
+        case kVK_ANSI_X: return .x
         case kVK_ANSI_Q: return .q
         case kVK_ANSI_M: return .m
         case kVK_ANSI_N: return .n
@@ -62,11 +64,18 @@ final class KeyTap {
             if type == .keyDown { c.key(f.contains(.maskShift) ? .optShiftTab : .optTab) }
             return nil
         }
+        let again = ev.getIntegerValueField(.keyboardEventAutorepeat) != 0
         if c.open {
-            if type == .keyDown, let k = KeyTap.map(code, shift: f.contains(.maskShift)),
-               k != .shiftW || ev.getIntegerValueField(.keyboardEventAutorepeat) == 0 { c.key(k) }
+            if type == .keyDown {
+                held.insert(code)
+                if let k = KeyTap.map(code, shift: f.contains(.maskShift)), k != .x || !again { c.key(k) }
+            } else {
+                held.remove(code)
+            }
             return nil
         }
+        if type == .keyDown && again && held.contains(code) { return nil }
+        if held.remove(code) != nil && type == .keyUp { return nil }
         return Unmanaged.passUnretained(ev)
     }
 }

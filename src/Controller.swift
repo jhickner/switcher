@@ -3,7 +3,7 @@ import SwiftUI
 
 enum Key: String, CaseIterable {
     case optTab = "opt-tab", optShiftTab = "opt-shift-tab", tab, shiftTab = "shift-tab"
-    case up, down, left, right, grave, w, shiftW = "shift-w", q, m, n, p, z, esc, ret = "return", release
+    case up, down, left, right, grave, w, x, q, m, n, p, z, esc, ret = "return", release
 }
 
 enum Kind: String { case app, popped, group, tab, window, channel }
@@ -433,7 +433,7 @@ final class Controller: ObservableObject {
         case .right: stepColumn(1)
         case .left: stepColumn(-1)
         case .w: if let r = row(sel) { close(r) }
-        case .shiftW: if let r = row(sel) { close(r.kind == .tab ? column.map { fan!.columns[$0].header } ?? r : r) }
+        case .x: if let r = row(sel) { close(r.kind == .tab ? column.map { fan!.columns[$0].header } ?? r : r) }
         case .q: if let r = row(sel) { quit(r) }
         case .m: if let r = row(sel) { moveGroup(r) }
         case .n: if let r = row(sel) { neverShow(r) }
@@ -551,7 +551,7 @@ final class Controller: ObservableObject {
             a.append(("N", "Never show"))
             return a
         case .popped: return [("W", "Close tab"), ("P", "Fold back")]
-        case .tab: return [("W", "Close tab"), ("⇧W", "Close window"), ("P", r.marked ? "Fold back" : "Pop out")]
+        case .tab: return [("W", "Close tab"), ("X", "Close window"), ("P", r.marked ? "Fold back" : "Pop out")]
         case .window: return [("W", "Close window")]
         case .channel, .group: return []
         }
