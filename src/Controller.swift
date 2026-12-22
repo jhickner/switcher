@@ -22,7 +22,6 @@ struct Row: Identifiable, Equatable {
     var drawer = false
     var struck = false
     var fresh = false
-    var marked = false
     var treeLast = false
     var host = ""
     var jump = ""
@@ -180,7 +179,7 @@ final class Controller: ObservableObject {
 
     private func place() {
         area = screen()
-        let windows = max(1, Set(world.tabs.map { $0.window }).count)
+        let windows = max(1, world.apps.map { columns($0).count }.max() ?? 1)
         let need = panelWidth + fanGap + Fan.width(windows, Fan.idealWidth)
         origin.x = max(area.minX + screenMargin, min(area.midX - panelWidth / 2, area.maxX - screenMargin - need)).rounded()
         origin.y = min(area.maxY - screenMargin, area.midY + height / 2 + area.height * 0.06).rounded()
@@ -198,16 +197,16 @@ final class Controller: ObservableObject {
         if app.bundle == chromeBundle {
             var order: [Int] = []
             for t in world.tabs where !order.contains(t.window) { order.append(t.window) }
-            return order.enumerated().map { i, w in
+            return order.enumerated().compactMap { i, w in
                 let own = world.tabs.filter { $0.window == w }
-                let marked = own.filter { !cfg.rules(matching: $0.url).isEmpty }
-                let rest = own.filter { cfg.rules(matching: $0.url).isEmpty }
-                let items = (marked + rest).enumerated().map { j, t in
-                    Row(id: "l:\(t.id)", kind: .tab, name: t.title.isEmpty ? t.host : t.title, pid: app.pid, bundle: app.bundle, tab: t, marked: j < marked.count, host: t.host)
+                let items = own.filter { cfg.rules(matching: $0.url).isEmpty }.map { t in
+                    Row(id: "l:\(t.id)", kind: .tab, name: t.title.isEmpty ? t.host : t.title, pid: app.pid, bundle: app.bundle, tab: t, host: t.host)
                 }
+                if items.isEmpty { return nil }
+                let popped = own.count - items.count
                 let front = own.first { $0.active } ?? own[0]
                 return Column(id: "c:\(w)", header: Row(id: "g:\(w)", kind: .group, name: order.count > 1 ? "Window \(i + 1)" : "Window", detail: front.minimized == true ? "minimized" : "",
-                                                       count: "\(own.count)", pid: app.pid, bundle: app.bundle, tab: front), items: items)
+                                                       count: popped > 0 ? "\(items.count) +\(popped) popped out" : "\(items.count)", pid: app.pid, bundle: app.bundle, tab: front), items: items)
             }
         }
         guard app.windows.count > 1 else { return [] }
@@ -551,7 +550,7 @@ final class Controller: ObservableObject {
             a.append(("N", "Never show"))
             return a
         case .popped: return [("X", "Close tab"), ("P", "Fold back")]
-        case .tab: return [("W", "Close window"), ("X", "Close tab"), ("P", r.marked ? "Fold back" : "Pop out")]
+        case .tab: return [("W", "Close window"), ("X", "Close tab"), ("P", "Pop out")]
         case .window: return [("W", "Close window")]
         case .channel, .group: return []
         }
@@ -561,8 +560,8 @@ final class Controller: ObservableObject {
         if let t = toast { return .toast(t) }
         if hints, let r = row(sel), !actions(r).isEmpty { return .hints(actions(r)) }
         if let i = column, let f = fan {
-            let back = i == 0 ? "← Back to apps" : "← Window \(i)"
-            return .info(i + 1 < f.columns.count ? back + "   → Window \(i + 2)" : back, "`", drawerOpen ? "Close" : "Drawer")
+            let back = i == 0 ? "← Back to apps" : "← " + f.columns[i - 1].header.name
+            return .info(i + 1 < f.columns.count ? back + "   → " + f.columns[i + 1].header.name : back, "`", drawerOpen ? "Close" : "Drawer")
         }
         if drawerOpen { return .info("Drawer open", "`", "Close") }
         return .info(drawerCount > 0 ? "\(drawerCount) more running" : "Nothing else running", "`", "Drawer")
@@ -629,11 +628,13 @@ final class Controller: ObservableObject {
     }
 
     func pop(_ r: Row) {
-        guard let t = r.tab else { return }
+        guard let t = r.tab, r.kind == .popped || r.kind == .tab else { return }
+        if hover == r.id { hover = nil }
+        hoverIcon = nil
         let matching = config.rules(matching: t.url)
         if !matching.isEmpty {
             change { $0.popOut.removeAll { matching.contains($0) } }
-            if r.kind == .popped { sel = "a:" + r.bundle }
+            sel = "l:\(t.id)"
             toast = Toast(icon: "arrow.uturn.left.circle.fill", text: "\(short(t.title)) folded back", sub: "removed " + matching.joined(separator: ", "))
             build()
             return
@@ -694,7 +695,7 @@ final class Controller: ObservableObject {
             switch b {
             case .row(let r):
                 rows.append(["id": r.id, "kind": r.kind.rawValue, "name": r.name, "detail": r.detail, "count": r.count,
-                             "drawer": r.drawer, "struck": r.struck, "fresh": r.fresh, "selected": r.id == sel])
+                             "drawer": r.drawer, "struck": r.struck, "fresh": r.fresh, "active": r.tab?.active == true, "selected": r.id == sel])
             case .hairline: rows.append(["id": "hairline", "kind": "hairline"])
             }
         }
@@ -702,8 +703,7 @@ final class Controller: ObservableObject {
         for (i, c) in (fan?.columns ?? []).enumerated() {
             columns.append(["id": c.id, "header": c.header.id, "name": c.header.name, "detail": c.header.detail, "count": c.header.count,
                             "visible": fan!.shown.indices.contains(i), "above": c.above, "below": c.below, "items": c.items.map { $0.id },
-                            "rows": c.rows.map { $0.id }, "active": c.items.filter { $0.tab?.active == true }.map { $0.id },
-                            "marked": c.items.filter { $0.marked }.map { $0.id }])
+                            "rows": c.rows.map { $0.id }, "active": c.items.filter { $0.tab?.active == true }.map { $0.id }])
         }
         var d: [String: Any] = [
             "open": open, "shown": shown, "drawerOpen": drawerOpen, "sel": sel ?? NSNull(), "hints": hints,

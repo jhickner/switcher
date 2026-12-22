@@ -154,10 +154,15 @@ struct ColumnView: View {
     var body: some View {
         VStack(spacing: 1) {
             HStack(spacing: 0) {
-                Text(col.header.name).font(Fonts.name(12)).foregroundColor(p.ink)
+                Text(col.header.name).font(Fonts.name(12)).foregroundColor(p.ink).fixedSize()
                 Spacer(minLength: 8)
-                if !col.header.detail.isEmpty { Text(col.header.detail).padding(.trailing, 8) }
-                Text(col.header.count).monospacedDigit()
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) {
+                        if !col.header.detail.isEmpty { Text(col.header.detail) }
+                        Text(col.header.count).monospacedDigit()
+                    }
+                    Text(col.header.count).monospacedDigit()
+                }
                 if c.hover == col.header.id && col.header.tab != nil {
                     HoverIcon(c: c, id: col.header.id, symbol: "xmark", action: "close", tip: "Close window", key: "W", below: true, p: p)
                         .padding(.leading, 4)
@@ -237,8 +242,8 @@ struct ItemView: View {
         } else if hovered {
             HStack(spacing: 2) {
                 if r.kind == .tab {
-                    HoverIcon(c: c, id: r.id, symbol: r.marked ? "arrow.down.right.square" : "arrow.up.forward.square",
-                              action: "pop", tip: r.marked ? "Fold back into Chrome" : "Pop out", key: "P", p: p)
+                    HoverIcon(c: c, id: r.id, symbol: "arrow.up.forward.square",
+                              action: "pop", tip: "Pop out", key: "P", p: p)
                 }
                 HoverIcon(c: c, id: r.id, symbol: "xmark", action: "close", tip: r.kind == .tab ? "Close tab" : "Close window", key: r.kind == .tab ? "X" : "W", p: p)
             }
@@ -247,10 +252,6 @@ struct ItemView: View {
             HStack(spacing: 6) {
                 if !r.detail.isEmpty {
                     Text(r.detail).font(Fonts.body(11)).foregroundColor(selected ? .white.opacity(0.72) : p.detail)
-                }
-                if r.marked {
-                    Image(systemName: "arrow.up.forward.square").font(.system(size: 11, weight: .medium))
-                        .foregroundColor(selected ? .white.opacity(0.72) : p.detail)
                 }
                 if active { Circle().fill(selected ? .white : p.accent).frame(width: 6, height: 6) }
             }
@@ -346,7 +347,10 @@ struct RowView: View {
                 ForEach(c.actions(r), id: \.0) { a in Cap(text: a.0, onBlue: true, p: p) }
             }
         } else if r.fresh {
-            Pill(text: "New", selected: selected, p: p)
+            HStack(spacing: 8) {
+                Pill(text: "New", selected: selected, p: p)
+                if r.tab?.active == true { dot }
+            }
         } else if hovered && r.kind == .app {
             HStack(spacing: 2) {
                 HoverIcon(c: c, id: r.id, symbol: r.drawer ? "tray.and.arrow.up" : "tray.and.arrow.down", action: "move",
@@ -362,8 +366,12 @@ struct RowView: View {
             }
         } else if !r.count.isEmpty {
             Text(r.count).font(Fonts.body(11)).monospacedDigit().foregroundColor(detail)
+        } else if r.tab?.active == true {
+            dot
         }
     }
+
+    var dot: some View { Circle().fill(selected ? .white : p.accent).frame(width: 6, height: 6) }
 }
 
 struct Tree: View {

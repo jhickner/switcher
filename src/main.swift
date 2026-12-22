@@ -12,15 +12,16 @@ A compact ⌥Tab (or ⌘Tab) app switcher.
 Keys while ⌥ (or ⌘) is held:
   Tab / ⇧Tab, ↑ / ↓   move            `   open or close the Drawer
   Selecting Chrome, or an app with several windows, fans its windows out to
-  the right, one column per Chrome window
+  the right, one column per Chrome window; popped-out tabs show only
+  under Chrome in the list
   →  into the first column, then to the next one
   ←  to the previous column, or back to apps
   Scroll wheel   scroll the tabs of the window under the pointer; sideways
                  scrolls the columns when they don't all fit
-  W  close window; on a popped-out tab, just that tab
+  W  close window, with its popped-out tabs; on a popped-out tab, just that tab
   X  close tab; on an app or window row, its window
   Q  quit app                M  move between Desk and Drawer
-  N  never show the app      P  pop a tab out into its own row, or fold it back
+  N  never show the app      P  move a tab from its column to the list, or back
   Z  undo the last M, N or P                   Esc  cancel     release ⌥  switch
 
 Config: ~/.config/switcher/config.json (reloaded on each open)

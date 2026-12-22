@@ -159,8 +159,8 @@ def col(st, i):
 
 
 def to_chrome(c):
-    c.key("opt-tab", "up", "up", "up")
-    st = c.state()
+    st = c.key("opt-tab")
+    st = c.key(*["up"] * st["nav"].index(st["sel"]))
     check(st["sel"] == "a:com.google.Chrome", "on Chrome", st)
     return st
 
@@ -175,8 +175,8 @@ def on_screen(st):
 def g_tabs(c):
     tab_world(c, "one", one_window)
     st = to_chrome(c)
-    check(len(st["columns"]) == 1 and col(st, 0)["name"] == "Window" and col(st, 0)["count"] == "14", "one window gives one column", st)
-    check(col(st, 0)["marked"] == ["l:202", "l:203"] and col(st, 0)["items"][:2] == ["l:202", "l:203"], "popped tabs come first, marked", st)
+    check(len(st["columns"]) == 1 and col(st, 0)["name"] == "Window" and col(st, 0)["count"] == "12 +2 popped out", "one window gives one column", st)
+    check(col(st, 0)["items"][:3] == ["l:201", "l:204", "l:205"] and len(col(st, 0)["items"]) == 12, "popped tabs are left out of the column", st)
     check(row(st, "t:202") is not None, "popped rows stay in the app list", st)
     st = c.key("right")
     check(st["sel"] == "l:201" and st["column"] == 0, "→ lands on the active tab", st)
@@ -186,6 +186,7 @@ def g_tabs(c):
     st = c.key("p")
     check(st["sel"] == "t:204" and row(st, "t:204")["fresh"], "P pops out and selects the new row", st)
     check("linear.app/*" in st["config"]["popOut"], "rule saved", st)
+    check("l:204" not in col(st, 0)["items"] and col(st, 0)["count"] == "11 +3 popped out", "the tab leaves its column at once", st)
     check(st["toast"]["text"] == "Sprint 42 popped out" and st["toast"]["sub"] == "matches linear.app/*", "toast names the rule", st)
     saved = json.load(open(c.config))
     check("linear.app/*" in saved["popOut"], "rule written to config file", None)
@@ -198,15 +199,57 @@ def g_tabs(c):
     check(st["log"] == ["close tab 1 216"] and "l:216" not in col(st, 0)["items"], "X closes the tab", st)
     check(st["sel"] == "l:217", "selection moves to next tab", st)
     st = c.key("down", "down")
-    check(st["sel"] == "l:202", "down wraps inside the column", st)
+    check(st["sel"] == "l:201", "down wraps inside the column", st)
     st = c.key("left")
     check(st["sel"] == "a:com.google.Chrome" and st["fan"], "← goes back to apps", st)
     st = c.key("down")
     check(st["sel"] == "t:202", "on popped Inbox", st)
     st = c.key("p")
     check("mail.google.com/*" not in st["config"]["popOut"] and row(st, "t:202") is None, "P on popped tab folds it back", st)
-    check(st["sel"] == "a:com.google.Chrome", "selection returns to Chrome", st)
-    c.key("z", "esc")
+    check(st["sel"] == "l:202" and col(st, 0)["items"][:3] == ["l:201", "l:202", "l:204"], "the tab is selected back in its place in the column", st)
+    st = c.key("z")
+    check(st["sel"] == "t:202" and "l:202" not in col(st, 0)["items"], "Z pops it out again", st)
+    c.send("icon t:203 pop")
+    st = c.state()
+    check(st["sel"] == "l:203" and row(st, "t:203") is None, "hover icon folds back", st)
+    c.send("icon l:203 pop")
+    st = c.state()
+    check(st["sel"] == "t:203" and "l:203" not in col(st, 0)["items"], "hover icon pops out", st)
+    c.key("esc")
+
+    def spread(tabs):
+        tabs[0]["active"], tabs[1]["active"] = False, True
+        tabs.append({"window": 3, "id": 301, "title": "Mail settings", "url": "https://mail.google.com/settings", "active": True})
+        tabs.append({"window": 4, "id": 401, "title": "Page 4.1", "url": "https://site4.example.com/1", "active": True})
+
+    tab_world(c, "spread", spread)
+    st = to_chrome(c)
+    check([(x["name"], x["count"]) for x in st["columns"]] == [("Window 1", "3 +2 popped out"), ("Window 2", "9"), ("Window 4", "1")], "an all-popped window gets no column", st)
+    seen = [i[2:] for x in st["columns"] for i in x["items"]] + [i[2:] for i in ids(st) if i.startswith("t:")]
+    check(len(seen) == len(set(seen)) == 16, "every tab shows exactly once", st)
+    check(row(st, "t:202")["active"] and row(st, "t:301")["active"] and not row(st, "t:203")["active"], "active popped tabs are marked in the list", st)
+    c.clock("+60")
+    os.makedirs(OUT, exist_ok=True)
+    c.send("shot " + os.path.join(OUT, "20-once.png"))
+    st = c.key("right")
+    check(st["sel"] == "l:201", "a column whose active tab is popped out opens on its first tab", st)
+    st = c.key("right")
+    check(st["footer"].startswith("← Window 1   → Window 4"), "footer names the next column", st)
+    st = c.key("right", "p")
+    check(st["sel"] == "t:401" and len(st["columns"]) == 2, "popping a window's last tab drops its column", st)
+    st = c.key("p")
+    check(st["sel"] == "l:401" and len(st["columns"]) == 3, "folding it back brings the column back", st)
+    st = c.key("left", "left", "w")
+    check(st["toast"]["text"] == "Closed window, 5 tabs" and row(st, "t:202") is None, "W closes a window with its popped-out tabs", st)
+    c.key("esc")
+
+    tab_world(c, "allpopped", lambda tabs: tabs.__delitem__(slice(0, len(tabs))) or tabs.extend(
+        {"window": w, "id": w, "title": "Inbox %d" % w, "url": "https://mail.google.com/%d" % w, "active": True} for w in (1, 2)))
+    st = c.key("opt-tab", "up", "up", "up", "right")
+    check(st["sel"] == "a:com.google.Chrome" and st["fan"] is None, "all tabs popped out means no fan-out", st)
+    st = c.key("down", "p")
+    check(st["fan"] and len(st["columns"]) >= 1 and st["sel"] == "l:1", "folding back opens the fan-out", st)
+    c.key("esc")
 
 
 def g_fanout(c):
@@ -235,7 +278,7 @@ def g_fanout(c):
     check(st["sel"] == "a:com.google.Chrome" and st["column"] is None, "Chrome selected, no arrow pressed", st)
     check(st["origin"] == at and st["height"] == h, "app list doesn't move when the fan-out opens", st)
     check([(x["name"], x["detail"], x["count"]) for x in st["columns"]] == [
-        ("Window 1", "", "5"), ("Window 2", "minimized", "49"), ("Window 3", "", "3"), ("Window 4", "", "3")], "one column per window", st)
+        ("Window 1", "", "3 +2 popped out"), ("Window 2", "minimized", "49"), ("Window 3", "", "3"), ("Window 4", "", "3")], "one column per window", st)
     check(all(x["visible"] for x in st["columns"]), "all columns visible at once", st)
     check([x["active"] for x in st["columns"]] == [["l:201"], ["l:210"], ["l:301"], ["l:401"]], "active tab marked per window", st)
     check(col(st, 1)["below"] > 0 and col(st, 0)["below"] == 0, "only the long column is cut", st)
