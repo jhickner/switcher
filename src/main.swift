@@ -11,7 +11,10 @@ A compact ⌥Tab (or ⌘Tab) app switcher.
 
 Keys while ⌥ (or ⌘) is held:
   Tab / ⇧Tab, ↑ / ↓   move            `   open or close the Drawer
-  →  list Chrome tabs or an app's windows   ←  back to apps
+  →  list Chrome tabs, grouped by window, or an app's windows; in the tab
+     list, jump to the next window
+  ←  back to apps
+  Scroll wheel   scroll the tabs of the window under the pointer
   W  close window or tab     Q  quit app       M  move between Desk and Drawer
   N  never show the app      P  pop a tab out into its own row, or fold it back
   Z  undo the last M, N or P                   Esc  cancel     release ⌥  switch
@@ -38,7 +41,7 @@ Options:
   -h, --help      this help
 
 ctl commands:
-  ping | state | key NAME... | hover ID | click ID | icon ID ACTION
+  ping | state | key NAME... | hover ID | click ID | icon ID ACTION | scroll BOX N
   event down|up|flags KEYCODE [cmd,opt,shift,ctrl]  run a synthetic key event through the tap
   shot PATH [bare] | clock +MS | clock settle | reset FIXTURE | refresh | reload | quit
   key names: \(Key.allCases.map { $0.rawValue }.joined(separator: " "))
@@ -97,6 +100,13 @@ let real: RealWorld? = pilot ? nil : RealWorld()
 real?.dry = dry
 let world: World = real ?? fake
 let controller = Controller(world: world, store: store, clock: clock)
+if !pilot {
+    controller.maxHeight = {
+        let m = NSEvent.mouseLocation
+        let s = NSScreen.screens.first { $0.frame.contains(m) } ?? NSScreen.main
+        return ((s?.visibleFrame.height ?? 900) * 0.94).rounded()
+    }
+}
 let panelHost = PanelHost(c: controller)
 var sysOverride: Bool?
 if pilot { controller.systemDark = { sysOverride ?? false } }
@@ -170,6 +180,11 @@ func handle(_ line: String) -> String {
     case "hover":
         let id = rest.first ?? "none"
         if id == "none" { controller.hover = nil } else { controller.setHover(id, true) }
+        return "ok"
+    case "scroll":
+        guard rest.count == 2, let n = Int(rest[1]) else { return "error: scroll BOX N" }
+        controller.hoverBox = rest[0]
+        controller.scroll(n)
         return "ok"
     case "click":
         guard let id = rest.first else { return "error: click ID" }

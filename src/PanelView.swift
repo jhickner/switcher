@@ -94,12 +94,13 @@ struct BlockView: View {
             RowView(c: c, r: r, p: p)
         case .hairline:
             Rectangle().fill(p.hairline).frame(height: 1).frame(height: 9)
-        case .box(let rows, let more):
+        case .box(let box):
             VStack(spacing: 1) {
-                ForEach(rows) { r in RowView(c: c, r: r, p: p).zIndex(c.hover == r.id ? 1 : 0) }
-                if more > 0 {
+                if let h = box.header { RowView(c: c, r: h, p: p) }
+                ForEach(box.rows) { r in RowView(c: c, r: r, p: p).zIndex(c.hover == r.id ? 1 : 0) }
+                if box.more > 0 {
                     HStack {
-                        Text("\(more) more \(rows.first?.kind == .window ? "windows" : "tabs")").font(Fonts.body(12)).foregroundColor(p.detail)
+                        Text("\(box.more) more \(box.rows.first?.kind == .window ? "window" : "tab")\(box.more == 1 ? "" : "s")").font(Fonts.body(12)).foregroundColor(p.detail)
                         Spacer()
                     }
                     .padding(.leading, 35)
@@ -110,6 +111,10 @@ struct BlockView: View {
             .padding(.horizontal, 3)
             .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(p.box))
             .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(p.hairline, lineWidth: 0.5))
+            .onHover { on in
+                if on { c.hoverBox = box.id } else if c.hoverBox == box.id { c.hoverBox = nil }
+            }
+            .padding(.top, box.gap)
         }
     }
 }
@@ -143,15 +148,15 @@ struct RowView: View {
         HStack(spacing: 0) {
             leading
             Text(r.name)
-                .font(r.drawer && r.kind == .app ? Fonts.body(13) : Fonts.name(13))
-                .foregroundColor(r.drawer && r.kind == .app && !selected ? ink.opacity(p.drawerInk) : ink)
+                .font(r.kind == .more ? Fonts.body(12) : r.kind == .group ? Fonts.name(11.5) : r.drawer && r.kind == .app ? Fonts.body(13) : Fonts.name(13))
+                .foregroundColor(r.kind == .group || r.kind == .more ? p.detail : r.drawer && r.kind == .app && !selected ? ink.opacity(p.drawerInk) : ink)
                 .strikethrough(r.struck, color: ink)
                 .lineLimit(1)
                 .truncationMode(.tail)
                 .layoutPriority(1)
             if !r.detail.isEmpty && r.name.count < 28 {
                 Text(r.detail)
-                    .font(Fonts.body(12))
+                    .font(Fonts.body(r.kind == .group ? 11.5 : 12))
                     .foregroundColor(detail)
                     .lineLimit(1)
                     .truncationMode(.tail)
@@ -206,8 +211,10 @@ struct RowView: View {
             Color.clear.frame(width: 24)
             AppIcon(image: c.world.icon(r.bundle), size: 14, fallback: "macwindow")
                 .padding(.trailing, 9)
-        case .more:
+        case .group:
             EmptyView()
+        case .more:
+            Color.clear.frame(width: 30)
         }
     }
 

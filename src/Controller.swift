@@ -6,7 +6,7 @@ enum Key: String, CaseIterable {
     case up, down, left, right, grave, w, q, m, n, p, z, esc, ret = "return", release
 }
 
-enum Kind: String { case app, popped, header, tab, window, channel, more }
+enum Kind: String { case app, popped, header, group, tab, window, channel, more }
 
 struct Row: Identifiable, Equatable {
     var id: String
@@ -25,27 +25,44 @@ struct Row: Identifiable, Equatable {
     var marked = false
     var treeLast = false
     var host = ""
+    var jump = ""
 
     var selectable: Bool { kind != .more && !struck }
     var height: CGFloat {
         switch kind {
         case .app, .header: return drawer ? 26 : 28
         case .popped, .tab, .window, .channel: return 24
+        case .group: return 22
         case .more: return 20
         }
+    }
+}
+
+struct Box: Identifiable {
+    var id: String
+    var header: Row?
+    var items: [Row]
+    var rows: [Row] = []
+    var more = 0
+    var gap: CGFloat = 0
+
+    func fits(_ cap: Int) -> Int { header != nil && items.count == cap + 1 ? cap + 1 : cap }
+
+    var height: CGFloat {
+        gap + 8 + (header.map { $0.height + 1 } ?? 0) + rows.reduce(0) { $0 + $1.height } + CGFloat(max(0, rows.count - 1)) + (more > 0 ? 21 : 0)
     }
 }
 
 enum Block: Identifiable {
     case row(Row)
     case hairline
-    case box([Row], Int)
+    case box(Box)
 
     var id: String {
         switch self {
         case .row(let r): return r.id
         case .hairline: return "hairline"
-        case .box: return "box"
+        case .box(let b): return b.id
         }
     }
 
@@ -53,8 +70,7 @@ enum Block: Identifiable {
         switch self {
         case .row(let r): return r.height
         case .hairline: return 9
-        case .box(let rows, let more):
-            return 8 + rows.reduce(0) { $0 + $1.height } + CGFloat(max(0, rows.count - 1)) + (more > 0 ? 21 : 0)
+        case .box(let b): return b.height
         }
     }
 }
@@ -99,6 +115,12 @@ final class Controller: ObservableObject {
     var fresh: Set<String> = []
     var undo: [(Config, String?)] = []
     var pinned: [String: Group] = [:]
+    var boxes: [Box] = []
+    var offsets: [String: Int] = [:]
+    var hoverBox: String?
+    var maxHeight: () -> CGFloat = { 860 }
+    private var followed = ""
+    private var scrollRest: CGFloat = 0
 
     let world: World
     let store: ConfigStore
@@ -128,8 +150,90 @@ final class Controller: ObservableObject {
         }
     }
 
-    var height: CGFloat {
+    var height: CGFloat { height(blocks) }
+
+    private func height(_ blocks: [Block]) -> CGFloat {
         5 + blocks.reduce(0) { $0 + $1.height } + CGFloat(max(0, blocks.count - 1)) + 2 + 1 + 30 + 2
+    }
+
+    private func clip(_ b: Box, _ cap: Int) -> Box {
+        var b = b
+        let cap = b.fits(cap)
+        guard b.items.count > cap else {
+            b.rows = b.items
+            b.more = 0
+            offsets[b.id] = 0
+            return b
+        }
+        let top = b.items.count - cap
+        var start = offsets[b.id] ?? 0
+        let mark = "\(sel ?? "") \(b.items.count) \(cap)"
+        if let i = b.items.firstIndex(where: { $0.id == sel }), mark != followed {
+            start = i - min(3, (cap - 1) / 2)
+            followed = mark
+        }
+        start = max(0, min(start, top))
+        offsets[b.id] = start
+        b.rows = Array(b.items[start..<(start + cap)])
+        b.more = top
+        return b
+    }
+
+    private func fit(_ all: [Block], _ boxes: [Box]) -> [Block] {
+        let at = boxes.firstIndex { $0.items.contains { $0.id == sel } } ?? 0
+        var main = maxListing, rest = maxListing
+        func cap(_ id: String) -> Int { id == boxes[at].id ? main : rest }
+        func place(_ shown: ArraySlice<Box>) -> [Block] {
+            var out: [Block] = []
+            for b in all {
+                guard case .box(let x) = b else { out.append(b); continue }
+                guard x.id == boxes.first?.id else { continue }
+                if shown.startIndex > 0 {
+                    let n = shown.startIndex
+                    out.append(.row(Row(id: "more:up", kind: .more, name: "\(n) more \(n == 1 ? "window" : "windows")", jump: boxes[n - 1].items[0].id)))
+                }
+                out += shown.map { s in
+                    var s = s
+                    s.rows = Array(s.items.prefix(s.fits(cap(s.id))))
+                    s.more = s.items.count - s.rows.count
+                    return .box(s)
+                }
+                if shown.endIndex < boxes.count {
+                    let n = boxes.count - shown.endIndex
+                    out.append(.row(Row(id: "more:down", kind: .more, name: "\(n) more \(n == 1 ? "window" : "windows")", jump: boxes[shown.endIndex].items[0].id)))
+                }
+            }
+            return out
+        }
+        var shown = boxes[...]
+        if boxes.count > 1 {
+            let limit = maxHeight()
+            while main > 4 && height(place(shown)) > limit {
+                if rest > 3 { rest -= 1 } else if main > 5 { main -= 1 } else if rest > 1 { rest -= 1 } else { main -= 1 }
+            }
+            while shown.count > 1 && height(place(shown)) > limit {
+                if at - shown.startIndex > shown.endIndex - 1 - at { shown.removeFirst() } else { shown.removeLast() }
+            }
+        }
+        return place(shown).map { b in
+            if case .box(let x) = b { return .box(clip(x, cap(x.id))) }
+            return b
+        }
+    }
+
+    func scroll(_ d: Int) {
+        guard open, let h = hoverBox, let b = boxes.first(where: { $0.id == h }) else { return }
+        offsets[h] = max(0, min((offsets[h] ?? 0) + d, b.items.count - 1))
+        build()
+    }
+
+    func wheel(_ dy: CGFloat, precise: Bool) {
+        scrollRest -= precise ? dy / 25 : dy
+        let n = Int(scrollRest)
+        if n != 0 {
+            scrollRest -= CGFloat(n)
+            scroll(n)
+        }
     }
 
     func row(_ id: String?) -> Row? { id.flatMap { rowsByID[$0] } }
@@ -141,6 +245,7 @@ final class Controller: ObservableObject {
         var dn: [String] = [], wn: [String] = []
         var byID: [String: Row] = [:]
         var drawerApps = 0
+        var boxes: [Box] = []
         for app in world.apps {
             let rid = "a:" + app.bundle
             let never = cfg.never.contains(app.bundle)
@@ -167,32 +272,40 @@ final class Controller: ObservableObject {
             if expanded == app.pid && !never {
                 r.kind = .header
                 r.count = ""
-                var items: [Row]
                 if chrome {
-                    r.detail = "\(tabs.count) tabs"
-                    let rest = tabs.filter { cfg.rules(matching: $0.url).isEmpty }
-                    items = popped.map { t in
-                        Row(id: "l:\(t.id)", kind: .tab, name: t.title, detail: t.host, pid: app.pid, bundle: app.bundle, tab: t, drawer: inDrawer, marked: true, host: t.host)
-                    } + rest.map { t in
-                        Row(id: "l:\(t.id)", kind: .tab, name: t.title, detail: t.host, pid: app.pid, bundle: app.bundle, tab: t, drawer: inDrawer, host: t.host)
+                    var order: [Int] = []
+                    for t in tabs where !order.contains(t.window) { order.append(t.window) }
+                    r.detail = "\(tabs.count) tabs" + (order.count > 1 ? " in \(order.count) windows" : "")
+                    for (i, w) in order.enumerated() {
+                        let own = tabs.filter { $0.window == w }
+                        let marked = own.filter { !cfg.rules(matching: $0.url).isEmpty }
+                        let rest = own.filter { cfg.rules(matching: $0.url).isEmpty }
+                        let items = (marked + rest).enumerated().map { j, t in
+                            Row(id: "l:\(t.id)", kind: .tab, name: t.title.isEmpty ? t.host : t.title, detail: t.title.isEmpty ? "" : t.host, pid: app.pid, bundle: app.bundle, tab: t, drawer: inDrawer, marked: j < marked.count, host: t.host)
+                        }
+                        var head: Row?
+                        if order.count > 1 {
+                            let front = own.first { $0.active } ?? own[0]
+                            head = Row(id: "g:\(w)", kind: .group, name: "Window \(i + 1)", detail: front.title,
+                                       count: (front.minimized == true ? "minimized   " : "") + "\(own.count)", pid: app.pid, bundle: app.bundle, tab: front, drawer: inDrawer)
+                        }
+                        boxes.append(Box(id: order.count > 1 ? "box:\(w)" : "box", header: head, items: items, gap: i > 0 ? 4 : 0))
                     }
                 } else {
                     r.detail = "\(app.windows.count) windows"
-                    items = app.windows.map { w in
+                    let items = app.windows.map { w in
                         Row(id: "w:\(w.id)", kind: .window, name: w.title.isEmpty ? app.name : w.title, detail: w.minimized ? "minimized" : "", pid: app.pid, bundle: app.bundle, wid: w.id, drawer: inDrawer)
                     }
+                    boxes.append(Box(id: "box", items: items))
                 }
-                ids = [rid] + items.map { $0.id }
-                for it in items { byID[it.id] = it }
-                var visible = items
-                var more = 0
-                if items.count > maxListing {
-                    let si = items.firstIndex { $0.id == sel } ?? 0
-                    let start = max(0, min(si - 3, items.count - maxListing))
-                    visible = Array(items[start..<(start + maxListing)])
-                    more = items.count - maxListing
+                ids = [rid]
+                blocks = [.row(r)]
+                for b in boxes {
+                    ids += b.items.map { $0.id }
+                    for it in b.items { byID[it.id] = it }
+                    if let h = b.header { byID[h.id] = h }
+                    blocks.append(.box(b))
                 }
-                blocks = [.row(r), .box(visible, more)]
             } else {
                 blocks = [.row(r)]
                 ids = never ? [] : [rid]
@@ -233,13 +346,14 @@ final class Controller: ObservableObject {
         }
         let old = nav
         let oldHeight = height
-        blocks = all
         nav = allNav
         deskNav = dn
         drawerNav = wn
         drawerCount = drawerApps
         rowsByID = byID
         if open, let s = sel, !nav.contains(s) { sel = fallback(s, old) }
+        self.boxes = boxes
+        blocks = boxes.isEmpty ? all : fit(all, boxes)
         if open && height != oldHeight { onLayout?() }
     }
 
@@ -306,6 +420,8 @@ final class Controller: ObservableObject {
         struck = []
         fresh = []
         hover = nil
+        hoverBox = nil
+        scrollRest = 0
         hints = false
         shown = false
         pinned = [:]
@@ -339,9 +455,13 @@ final class Controller: ObservableObject {
     func commit() {
         guard let r = row(sel) else { closePanel(); return }
         closePanel()
+        go(r)
+    }
+
+    private func go(_ r: Row) {
         switch r.kind {
         case .app, .header: world.perform(.activateApp(r.pid))
-        case .popped, .tab: if let t = r.tab { world.perform(.activateTab(t)) }
+        case .popped, .tab, .group: if let t = r.tab { world.perform(.activateTab(t)) }
         case .window: world.perform(.activateWindow(r.pid, r.wid))
         case .channel: if let ch = r.chan { world.perform(.activateChannel(r.pid, ch)) }
         case .more: break
@@ -369,11 +489,19 @@ final class Controller: ObservableObject {
     }
 
     private func expand() {
+        if boxes.count > 1, let i = boxes.firstIndex(where: { $0.items.contains { $0.id == sel } }) {
+            toast = nil
+            sel = boxes[(i + 1) % boxes.count].items[0].id
+            build()
+            return
+        }
         guard let r = row(sel), r.kind == .app, !r.struck else { return }
         let app = world.apps.first { $0.pid == r.pid }
         let can = r.bundle == chromeBundle ? !world.tabs.isEmpty : (app?.windows.count ?? 0) > 1
         guard can else { return }
         toast = nil
+        offsets = [:]
+        followed = ""
         expanded = r.pid
         build()
         if let i = nav.firstIndex(of: r.id), i + 1 < nav.count { sel = nav[i + 1] }
@@ -400,14 +528,14 @@ final class Controller: ObservableObject {
         case .popped: return [("W", "Close tab"), ("P", "Fold back")]
         case .tab: return [("W", "Close tab"), ("P", r.marked ? "Fold back" : "Pop out")]
         case .window: return [("W", "Close window")]
-        case .channel, .more: return []
+        case .channel, .group, .more: return []
         }
     }
 
     var footer: Footer {
         if let t = toast { return .toast(t) }
         if hints, let r = row(sel), !actions(r).isEmpty { return .hints(actions(r)) }
-        if expanded != nil { return .info("← back to apps", "`", drawerOpen ? "Close" : "Drawer") }
+        if expanded != nil { return .info(boxes.count > 1 ? "← back to apps   → next window" : "← back to apps", "`", drawerOpen ? "Close" : "Drawer") }
         if drawerOpen { return .info("Drawer open", "`", "Close") }
         return .info(drawerCount > 0 ? "\(drawerCount) more running" : "Nothing else running", "`", "Drawer")
     }
@@ -430,7 +558,7 @@ final class Controller: ObservableObject {
         case .window:
             world.perform(.closeWindow(r.pid, r.wid))
             toast = Toast(icon: "xmark.circle.fill", text: "Closed " + short(r.name), undo: false)
-        case .channel, .more: break
+        case .channel, .group, .more: break
         }
         build()
     }
@@ -506,9 +634,14 @@ final class Controller: ObservableObject {
     }
 
     func click(_ id: String) {
+        for case .row(let m) in blocks where open && m.id == id && m.kind == .more {
+            sel = m.jump
+            build()
+            return
+        }
         guard open, let r = row(id), r.selectable else { return }
-        sel = id
-        commit()
+        closePanel()
+        go(r)
     }
 
     func iconAction(_ id: String, _ action: String) {
@@ -543,7 +676,10 @@ final class Controller: ObservableObject {
         for b in blocks {
             switch b {
             case .row(let r): add(r, false)
-            case .box(let rs, let more): rs.forEach { add($0, true) }; moreTabs = more
+            case .box(let x):
+                if let h = x.header { add(h, true) }
+                x.rows.forEach { add($0, true) }
+                moreTabs += x.more
             case .hairline: rows.append(["id": "hairline", "kind": "hairline"])
             }
         }

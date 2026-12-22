@@ -55,6 +55,7 @@ final class RealWorld: World {
     private let asq = DispatchQueue(label: "switcher.as", qos: .userInitiated)
     private var chromeBusy = false
     private var chromeAgain = false
+    private var landing: (tab: Tab, until: Date)?
     private var axBusy = false
     private var favs: [String: NSImage] = [:]
     private var favPending: Set<String> = []
@@ -84,6 +85,11 @@ final class RealWorld: World {
             self.readWindows([a.processIdentifier])
             if a.bundleIdentifier == chromeBundle { self.readTabs() }
             if a.bundleIdentifier == slackBundle { self.readSlack() }
+        }
+        nc.addObserver(forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
+            guard let self, let l = self.landing else { return }
+            self.landing = nil
+            if l.until > Date() { self.raise(l.tab) }
         }
         for name in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification,
                      NSWorkspace.didHideApplicationNotification, NSWorkspace.didUnhideApplicationNotification] {
@@ -225,6 +231,7 @@ final class RealWorld: World {
         guard let ws = app.value(forKey: "windows") as? SBElementArray else { return nil }
         let wids = ints(ws.value(forKey: "id"))
         let actives = ints(ws.value(forKey: "activeTabIndex"))
+        let minis = (ws.value(forKey: "minimized") as? [Any] ?? []).map { ($0 as? NSNumber)?.boolValue ?? false }
         guard wids.count == ws.count else { return nil }
         var out: [Tab] = []
         for (i, w) in ws.enumerated() {
@@ -235,7 +242,7 @@ final class RealWorld: World {
             let active = i < actives.count ? actives[i] : 0
             for j in ids.indices {
                 out.append(Tab(window: wids[i], id: ids[j], title: sbText(j < titles.count ? titles[j] : nil),
-                               url: sbText(j < urls.count ? urls[j] : nil), active: j + 1 == active))
+                               url: sbText(j < urls.count ? urls[j] : nil), active: j + 1 == active, minimized: i < minis.count && minis[i]))
             }
         }
         return out
@@ -299,9 +306,28 @@ final class RealWorld: World {
         AXUIElementPerformAction(e, kAXRaiseAction as CFString)
     }
 
+    private func raise(_ t: Tab) {
+        asq.async {
+            if let app = self.chromeApp(), let (w, _, i) = RealWorld.findTab(app, t) {
+                if t.minimized == true { w.setValue(false, forKey: "minimized") }
+                w.setValue(i, forKey: "activeTabIndex")
+                w.setValue(1, forKey: "index")
+            }
+            DispatchQueue.main.async {
+                guard let c = userChrome() else { return }
+                var psn = ProcessSerialNumber()
+                _ = GetProcessForPID(c.processIdentifier, &psn)
+                _ = _SLPSSetFrontProcessWithOptions(&psn, 0, 0x200)
+                c.activate()
+                self.readTabs()
+            }
+        }
+    }
+
     func perform(_ a: Act) {
         log.append(a.text)
         if dry { return }
+        landing = nil
         switch a {
         case .activateApp(let p):
             let ws = wins[p] ?? []
@@ -311,20 +337,8 @@ final class RealWorld: World {
         case .activateTab(let t):
             if let c = userChrome() { bump(c.processIdentifier); rebuild() }
             for i in tabs.indices where tabs[i].window == t.window { tabs[i].active = tabs[i].id == t.id }
-            asq.async {
-                if let app = self.chromeApp(), let (w, _, i) = RealWorld.findTab(app, t) {
-                    w.setValue(i, forKey: "activeTabIndex")
-                    w.setValue(1, forKey: "index")
-                }
-                DispatchQueue.main.async {
-                    guard let c = userChrome() else { return }
-                    var psn = ProcessSerialNumber()
-                    _ = GetProcessForPID(c.processIdentifier, &psn)
-                    _ = _SLPSSetFrontProcessWithOptions(&psn, 0, 0x200)
-                    c.activate()
-                    self.readTabs()
-                }
-            }
+            landing = (t, Date().addingTimeInterval(2))
+            raise(t)
         case .activateChannel(let p, let c):
             channels.removeAll { $0.id == c.id }
             slq.async {

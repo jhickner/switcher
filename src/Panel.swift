@@ -3,6 +3,11 @@ import SwiftUI
 
 final class SwitcherPanel: NSPanel {
     override var canBecomeKey: Bool { true }
+    var onWheel: ((CGFloat, Bool) -> Void)?
+
+    override func sendEvent(_ e: NSEvent) {
+        if e.type == .scrollWheel { onWheel?(e.scrollingDeltaY, e.hasPreciseScrollingDeltas) } else { super.sendEvent(e) }
+    }
 }
 
 final class PanelHost {
@@ -36,6 +41,7 @@ final class PanelHost {
         host.autoresizingMask = [.width, .height]
         fx.addSubview(host)
         panel.contentView = fx
+        panel.onWheel = { [weak c] dy, precise in c?.wheel(dy, precise: precise) }
         c.onShow = { [weak self] in self?.show() }
         c.onHide = { [weak self] in self?.panel.orderOut(nil) }
         c.onLayout = { [weak self] in self?.layout() }
@@ -53,7 +59,7 @@ final class PanelHost {
         let screen = NSScreen.screens.first { $0.frame.contains(mouse) } ?? NSScreen.main ?? NSScreen.screens[0]
         let v = screen.visibleFrame
         let h = c.height
-        top = (v.midY + h / 2 + v.height * 0.06).rounded()
+        top = min(v.maxY - 8, v.midY + h / 2 + v.height * 0.06).rounded()
         panel.setFrame(NSRect(x: (v.midX - panelWidth / 2).rounded(), y: top - h, width: panelWidth, height: h), display: true)
         panel.orderFrontRegardless()
         panel.makeKey()

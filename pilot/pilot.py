@@ -140,8 +140,22 @@ def g_drawer(c):
     check(st["log"] == ["activate app 107"], "switch to a drawer app", st)
 
 
+def tab_world(c, name, change):
+    w = json.load(open(WORLD))
+    change(w["tabs"])
+    f = os.path.join(os.path.dirname(c.config), name + ".json")
+    json.dump(w, open(f, "w"))
+    c.send("reset " + f)
+
+
+def one_window(tabs):
+    for t in tabs:
+        t["window"] = 1
+        t["active"] = t["id"] == 201
+
+
 def g_tabs(c):
-    c.reset()
+    tab_world(c, "one", one_window)
     c.key("opt-tab", "up", "up", "up")
     st = c.state()
     check(st["sel"] == "a:com.google.Chrome", "on Chrome", st)
@@ -171,7 +185,7 @@ def g_tabs(c):
     check(st["sel"] == "l:216", "selection scrolls the tab list", st)
     check(row(st, "l:216") is not None and row(st, "l:202") is None, "tab window follows selection", st)
     st = c.key("w")
-    check(st["log"] == ["close tab 2 216"] and row(st, "l:216") is None, "W closes the tab", st)
+    check(st["log"] == ["close tab 1 216"] and row(st, "l:216") is None, "W closes the tab", st)
     check(st["sel"] == "l:217", "selection moves to next tab", st)
     st = c.key("left")
     check(st["expanded"] is None and st["sel"] == "a:com.google.Chrome", "← goes back to apps", st)
@@ -181,6 +195,64 @@ def g_tabs(c):
     check("mail.google.com/*" not in st["config"]["popOut"] and row(st, "t:202") is None, "P on popped tab folds it back", st)
     check(st["sel"] == "a:com.google.Chrome", "selection returns to Chrome", st)
     c.key("z", "esc")
+
+
+def g_tabwindows(c):
+    def many(n):
+        def f(tabs):
+            tabs[5]["minimized"] = True
+            tabs.append({"window": 2, "id": 219, "title": "Doc 10", "url": "https://docs.example.com/10", "active": False})
+            for w in range(3, n + 1):
+                for i in range(3):
+                    tabs.append({"window": w, "id": w * 100 + i, "title": "Page %d.%d" % (w, i), "url": "https://site%d.example.com/%d" % (w, i), "active": i == 1})
+        return f
+
+    os.makedirs(OUT, exist_ok=True)
+    tab_world(c, "three", many(3))
+    st = c.key("opt-tab", "up", "up", "up", "right")
+    check(row(st, "a:com.google.Chrome")["detail"] == "18 tabs in 3 windows", "header counts tabs and windows", st)
+    heads = [r for r in st["rows"] if r["kind"] == "group"]
+    check([(h["name"], h["detail"], h["count"]) for h in heads] == [
+        ("Window 1", "AltTab alternatives - Google Search", "5"), ("Window 2", "Doc 1", "minimized   10"), ("Window 3", "Page 3.1", "3")], "one heading per window: %s" % heads, st)
+    got = ids(st)
+    check(got.index("g:1") < got.index("l:201") < got.index("g:2") < got.index("l:210") < got.index("g:3") < got.index("l:300"), "tabs sit under their own window", st)
+    check(st["sel"] == "l:202" and "g:2" not in st["nav"], "selection starts on the first window's first tab, headings skipped", st)
+    c.send("shot " + os.path.join(OUT, "13-tab-windows.png"))
+    st = c.key(*["down"] * 5)
+    check(st["sel"] == "l:210", "down crosses into the next window", st)
+    st = c.key("up")
+    check(st["sel"] == "l:205", "up crosses back", st)
+    st = c.key("right", "right")
+    check(st["sel"] == "l:300", "right jumps window to window", st)
+    st = c.key("right")
+    check(st["sel"] == "l:202", "right wraps to the first window", st)
+    before = [r["id"] for r in st["rows"] if r["id"].startswith("l:21")]
+    c.send("scroll box:2 1")
+    after = [r["id"] for r in c.state()["rows"] if r["id"].startswith("l:21")]
+    check(before[0] == "l:210" and after[0] == "l:211" and after[-1] == "l:218", "wheel scrolls one window's tabs: %s %s" % (before, after), None)
+    c.send("click l:218")
+    st = c.state()
+    check(st["log"] == ["activate tab 2 218"] and not st["open"], "click picks a tab in another window", st)
+    c.send("reset " + os.path.join(os.path.dirname(c.config), "three.json"))
+    c.key("opt-tab", "up", "up", "up", "right", "right", "right", "down")
+    st = c.key("release")
+    check(st["log"] == ["activate tab 3 301"], "release picks a tab in the last window", st)
+    c.send("reset " + os.path.join(os.path.dirname(c.config), "three.json"))
+    c.key("opt-tab", "up", "up", "up", "right")
+    c.send("click g:2")
+    check(c.state()["log"] == ["activate tab 2 210"], "clicking a heading raises that window on its current tab", None)
+    tab_world(c, "twelve", many(12))
+    st = c.key("opt-tab", "up", "up", "up", "right")
+    check(st["height"] <= 860 and "more:down" in ids(st), "many windows still fit the screen", st)
+    c.send("shot " + os.path.join(OUT, "14-many-windows.png"))
+    for _ in range(len([i for i in st["nav"] if i.startswith("l:")]) - 1):
+        st = c.key("down")
+        check(row(st, st["sel"]) is not None and st["height"] <= 860, "selected tab is always visible", st)
+    check(st["sel"] == "l:1202", "down reaches the last tab of the last window", st)
+    c.send("click more:up")
+    st = c.state()
+    check(st["open"] and row(st, st["sel"]) is not None and st["sel"] != "l:1202", "clicking more windows moves there", st)
+    c.key("esc")
 
 
 def g_windows(c):
@@ -434,7 +506,7 @@ def g_appearance(c):
     c.send("system light")
 
 
-GROUPS = dict(open=g_open, quick=g_quick, nav=g_nav, drawer=g_drawer, tabs=g_tabs, windows=g_windows,
+GROUPS = dict(open=g_open, quick=g_quick, nav=g_nav, drawer=g_drawer, tabs=g_tabs, tabwindows=g_tabwindows, windows=g_windows,
               actions=g_actions, hints=g_hints, mouse=g_mouse, config=g_config, activation=g_activation, shots=g_shots, slack=g_slack,
               appearance=g_appearance)
 OPT_IN = dict(live=g_live)

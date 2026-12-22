@@ -24,6 +24,7 @@ struct Tab: Codable, Equatable {
     var title: String
     var url: String
     var active: Bool = false
+    var minimized: Bool?
 
     var host: String { Config.host(url) }
 }
