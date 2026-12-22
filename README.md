@@ -53,4 +53,19 @@ esc            cancel
 
 To use cmd-tab instead of opt-tab, set `"activation": "command"`.
 
+Tabs that match a `popOut` rule get their own row in the app list:
+
+```json
+{
+  "popOut": [
+    "mail.google.com/*",
+    "youtube.com/*",
+    "amazon.com/gp/video/*"
+  ]
+}
+```
+
+Leave off `https://` and `www.`. `*` matches anything. Pressing `p` on a tab
+adds or removes a rule for its site.
+
 See `switcher --help` for the rest.
