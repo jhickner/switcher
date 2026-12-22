@@ -1,6 +1,6 @@
 APP     = build/Switcher.app
 BIN     = build/switcher
-SIGN_ID = tapd-dev
+SIGN_ID = $(shell security find-identity -p codesigning | grep -q tapd-dev && echo tapd-dev || echo -)
 APPDIR  = $(HOME)/Applications
 AGENT   = $(HOME)/Library/LaunchAgents/com.jhickner.switcher.plist
 SRC     = $(wildcard src/*.swift)
