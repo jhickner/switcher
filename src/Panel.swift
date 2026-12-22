@@ -3,19 +3,35 @@ import SwiftUI
 
 final class SwitcherPanel: NSPanel {
     override var canBecomeKey: Bool { true }
-    var onWheel: ((CGFloat, Bool) -> Void)?
+    var onWheel: ((CGFloat, CGFloat, Bool) -> Void)?
 
     override func sendEvent(_ e: NSEvent) {
-        if e.type == .scrollWheel { onWheel?(e.scrollingDeltaY, e.hasPreciseScrollingDeltas) } else { super.sendEvent(e) }
+        if e.type == .scrollWheel { onWheel?(e.scrollingDeltaX, e.scrollingDeltaY, e.hasPreciseScrollingDeltas) } else { super.sendEvent(e) }
     }
 }
 
 final class PanelHost {
     let panel: SwitcherPanel
-    let fx = NSVisualEffectView()
-    let host: NSHostingView<PanelView>
+    let fx: NSVisualEffectView
+    let fanFx: NSVisualEffectView
     let c: Controller
-    private var top: CGFloat = 0
+
+    private static func glass<V: View>(_ v: V) -> NSVisualEffectView {
+        let fx = NSVisualEffectView()
+        fx.material = .popover
+        fx.blendingMode = .behindWindow
+        fx.state = .active
+        fx.wantsLayer = true
+        fx.layer?.cornerRadius = 14
+        fx.layer?.cornerCurve = .continuous
+        fx.layer?.masksToBounds = true
+        let host = NSHostingView(rootView: v)
+        host.sizingOptions = []
+        host.frame = fx.bounds
+        host.autoresizingMask = [.width, .height]
+        fx.addSubview(host)
+        return fx
+    }
 
     init(c: Controller) {
         self.c = c
@@ -29,19 +45,14 @@ final class PanelHost {
         panel.isReleasedWhenClosed = false
         panel.acceptsMouseMovedEvents = true
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle]
-        fx.material = .popover
-        fx.blendingMode = .behindWindow
-        fx.state = .active
-        fx.wantsLayer = true
-        fx.layer?.cornerRadius = 14
-        fx.layer?.cornerCurve = .continuous
-        fx.layer?.masksToBounds = true
-        host = NSHostingView(rootView: PanelView(c: c))
-        host.frame = fx.bounds
-        host.autoresizingMask = [.width, .height]
-        fx.addSubview(host)
-        panel.contentView = fx
-        panel.onWheel = { [weak c] dy, precise in c?.wheel(dy, precise: precise) }
+        fx = PanelHost.glass(PanelView(c: c))
+        fanFx = PanelHost.glass(FanView(c: c))
+        fanFx.isHidden = true
+        let root = NSView()
+        root.addSubview(fx)
+        root.addSubview(fanFx)
+        panel.contentView = root
+        panel.onWheel = { [weak c] dx, dy, precise in c?.wheel(dx, dy, precise: precise) }
         c.onShow = { [weak self] in self?.show() }
         c.onHide = { [weak self] in self?.panel.orderOut(nil) }
         c.onLayout = { [weak self] in self?.layout() }
@@ -50,17 +61,13 @@ final class PanelHost {
 
     func restyle() {
         fx.appearance = NSAppearance(named: c.dark ? .darkAqua : .aqua)
+        fanFx.appearance = fx.appearance
         if panel.isVisible { panel.invalidateShadow() }
     }
 
     func show() {
         restyle()
-        let mouse = NSEvent.mouseLocation
-        let screen = NSScreen.screens.first { $0.frame.contains(mouse) } ?? NSScreen.main ?? NSScreen.screens[0]
-        let v = screen.visibleFrame
-        let h = c.height
-        top = min(v.maxY - 8, v.midY + h / 2 + v.height * 0.06).rounded()
-        panel.setFrame(NSRect(x: (v.midX - panelWidth / 2).rounded(), y: top - h, width: panelWidth, height: h), display: true)
+        arrange()
         panel.orderFrontRegardless()
         panel.makeKey()
         panel.invalidateShadow()
@@ -68,15 +75,24 @@ final class PanelHost {
 
     func layout() {
         guard panel.isVisible else { return }
-        let h = c.height
-        panel.setFrame(NSRect(x: panel.frame.minX, y: top - h, width: panelWidth, height: h), display: true)
+        arrange()
         panel.invalidateShadow()
+    }
+
+    private func arrange() {
+        let h = c.height
+        let fan = c.fan.map { CGSize(width: $0.width, height: $0.height) }
+        let size = CGSize(width: panelWidth + (fan.map { $0.width + fanGap } ?? 0), height: max(h, fan?.height ?? 0))
+        fx.frame = NSRect(x: 0, y: size.height - h, width: panelWidth, height: h)
+        fanFx.isHidden = fan == nil
+        if let fan { fanFx.frame = NSRect(x: panelWidth + fanGap, y: size.height - fan.height, width: fan.width, height: fan.height) }
+        panel.setFrame(NSRect(x: c.origin.x, y: c.origin.y - size.height, width: size.width, height: size.height), display: true)
     }
 
     func snapshot(_ path: String, backdrop: Bool) -> String {
         MainActor.assumeIsolated {
             let pad: CGFloat = backdrop ? 40 : 0
-            let view = PanelView(c: c)
+            let view = HStack(alignment: .top, spacing: fanGap) { PanelView(c: c); FanView(c: c) }
                 .padding(pad)
                 .background(backdrop ? AnyView(LinearGradient(colors: c.dark
                     ? [Color(white: 0.16), Color(white: 0.26)]

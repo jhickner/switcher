@@ -154,41 +154,53 @@ def one_window(tabs):
         t["active"] = t["id"] == 201
 
 
-def g_tabs(c):
-    tab_world(c, "one", one_window)
+def col(st, i):
+    return st["columns"][i]
+
+
+def to_chrome(c):
     c.key("opt-tab", "up", "up", "up")
     st = c.state()
     check(st["sel"] == "a:com.google.Chrome", "on Chrome", st)
+    return st
+
+
+def on_screen(st):
+    x0, y0, x1, y1 = st["area"]
+    f = st["fan"]
+    check(f["x"] + f["width"] <= x1 - 8 and st["origin"][0] >= x0 + 8, "fan-out fits across the screen: %s" % f, st)
+    check(st["origin"][1] - f["height"] >= y0 + 8, "fan-out fits down the screen: %s" % f, st)
+
+
+def g_tabs(c):
+    tab_world(c, "one", one_window)
+    st = to_chrome(c)
+    check(len(st["columns"]) == 1 and col(st, 0)["name"] == "Window" and col(st, 0)["count"] == "14", "one window gives one column", st)
+    check(col(st, 0)["marked"] == ["l:202", "l:203"] and col(st, 0)["items"][:2] == ["l:202", "l:203"], "popped tabs come first, marked", st)
+    check(row(st, "t:202") is not None, "popped rows stay in the app list", st)
     st = c.key("right")
-    check(st["expanded"] == 100 and st["sel"] == "l:202", "→ lists tabs, popped first", st)
-    head = row(st, "a:com.google.Chrome")
-    check(head["kind"] == "header" and head["detail"] == "14 tabs", "header shows tab count", st)
-    boxed = [r for r in st["rows"] if r["inBox"]]
-    check(len(boxed) == 8 and st["moreTabs"] == 6, "tab list shows 8 and counts the rest", st)
-    check(boxed[0]["marked"] and boxed[1]["marked"] and not boxed[2]["marked"], "popped tabs carry the mark", st)
-    check(st["footer"] == "← back to apps | ` Drawer", "footer offers back", st)
-    st = c.key("down", "down", "down")
-    check(st["sel"] == "l:204" and row(st, "l:204")["detail"] == "linear.app", "move to Sprint 42", st)
+    check(st["sel"] == "l:201" and st["column"] == 0, "→ lands on the active tab", st)
+    check(st["footer"] == "← Back to apps | ` Drawer", "footer offers back", st)
+    st = c.key("down")
+    check(st["sel"] == "l:204", "down moves to Sprint 42", st)
     st = c.key("p")
-    check(st["expanded"] is None and st["sel"] == "t:204", "P pops out and selects the new row", st)
-    check(row(st, "t:204")["fresh"], "new row is marked New", st)
+    check(st["sel"] == "t:204" and row(st, "t:204")["fresh"], "P pops out and selects the new row", st)
     check("linear.app/*" in st["config"]["popOut"], "rule saved", st)
     check(st["toast"]["text"] == "Sprint 42 popped out" and st["toast"]["sub"] == "matches linear.app/*", "toast names the rule", st)
     saved = json.load(open(c.config))
     check("linear.app/*" in saved["popOut"], "rule written to config file", None)
     st = c.key("z")
     check("linear.app/*" not in st["config"]["popOut"] and row(st, "t:204") is None, "Z undoes the pop-out", st)
-    check(st["sel"] == "a:so.stencil.tern", "selection falls back after undo", st)
-    st = c.key("up", "up", "up")
-    check(st["sel"] == "a:com.google.Chrome", "back on Chrome", st)
-    st = c.key("right", *["down"] * 11)
-    check(st["sel"] == "l:216", "selection scrolls the tab list", st)
-    check(row(st, "l:216") is not None and row(st, "l:202") is None, "tab window follows selection", st)
+    check(st["sel"] == "l:204", "undo returns to the tab", st)
+    st = c.key(*["down"] * 8)
+    check(st["sel"] == "l:216", "down moves through the column", st)
     st = c.key("w")
-    check(st["log"] == ["close tab 1 216"] and row(st, "l:216") is None, "W closes the tab", st)
+    check(st["log"] == ["close tab 1 216"] and "l:216" not in col(st, 0)["items"], "W closes the tab", st)
     check(st["sel"] == "l:217", "selection moves to next tab", st)
+    st = c.key("down", "down")
+    check(st["sel"] == "l:202", "down wraps inside the column", st)
     st = c.key("left")
-    check(st["expanded"] is None and st["sel"] == "a:com.google.Chrome", "← goes back to apps", st)
+    check(st["sel"] == "a:com.google.Chrome" and st["fan"], "← goes back to apps", st)
     st = c.key("down")
     check(st["sel"] == "t:202", "on popped Inbox", st)
     st = c.key("p")
@@ -197,76 +209,102 @@ def g_tabs(c):
     c.key("z", "esc")
 
 
-def g_tabwindows(c):
-    def many(n):
+def g_fanout(c):
+    def many(n, long=0):
         def f(tabs):
             tabs[5]["minimized"] = True
-            tabs.append({"window": 2, "id": 219, "title": "Doc 10", "url": "https://docs.example.com/10", "active": False})
+            for i in range(long):
+                tabs.append({"window": 2, "id": 2000 + i, "title": "Extra page number %d with a long title" % i, "url": "https://docs.example.com/x%d" % i, "active": False})
             for w in range(3, n + 1):
                 for i in range(3):
                     tabs.append({"window": w, "id": w * 100 + i, "title": "Page %d.%d" % (w, i), "url": "https://site%d.example.com/%d" % (w, i), "active": i == 1})
         return f
 
+    def again(name):
+        c.send("reset " + os.path.join(os.path.dirname(c.config), name + ".json"))
+        return to_chrome(c)
+
     os.makedirs(OUT, exist_ok=True)
-    tab_world(c, "three", many(3))
-    st = c.key("opt-tab", "up", "up", "up", "right")
-    check(row(st, "a:com.google.Chrome")["detail"] == "18 tabs in 3 windows", "header counts tabs and windows", st)
-    heads = [r for r in st["rows"] if r["kind"] == "group"]
-    check([(h["name"], h["detail"], h["count"]) for h in heads] == [
-        ("Window 1", "AltTab alternatives - Google Search", "5"), ("Window 2", "Doc 1", "minimized   10"), ("Window 3", "Page 3.1", "3")], "one heading per window: %s" % heads, st)
-    got = ids(st)
-    check(got.index("g:1") < got.index("l:201") < got.index("g:2") < got.index("l:210") < got.index("g:3") < got.index("l:300"), "tabs sit under their own window", st)
-    check(st["sel"] == "l:202" and "g:2" not in st["nav"], "selection starts on the first window's first tab, headings skipped", st)
-    c.send("shot " + os.path.join(OUT, "13-tab-windows.png"))
-    st = c.key(*["down"] * 5)
-    check(st["sel"] == "l:210", "down crosses into the next window", st)
-    st = c.key("up")
-    check(st["sel"] == "l:205", "up crosses back", st)
-    st = c.key("right", "right")
-    check(st["sel"] == "l:300", "right jumps window to window", st)
-    st = c.key("right")
-    check(st["sel"] == "l:202", "right wraps to the first window", st)
-    before = [r["id"] for r in st["rows"] if r["id"].startswith("l:21")]
-    c.send("scroll box:2 1")
-    after = [r["id"] for r in c.state()["rows"] if r["id"].startswith("l:21")]
-    check(before[0] == "l:210" and after[0] == "l:211" and after[-1] == "l:218", "wheel scrolls one window's tabs: %s %s" % (before, after), None)
-    c.send("click l:218")
+    tab_world(c, "four", many(4, 40))
+    st = c.key("opt-tab")
+    at, h = st["origin"], st["height"]
+    check(st["columns"] and st["fan"]["pid"] == 101, "multi-window app fans its windows out", st)
+    st = c.key("tab")
+    check(st["fan"] is None and st["origin"] == at, "single-window app has no fan-out, list stays put", st)
+    st = c.key("up", "up", "up", "up")
+    check(st["sel"] == "a:com.google.Chrome" and st["column"] is None, "Chrome selected, no arrow pressed", st)
+    check(st["origin"] == at and st["height"] == h, "app list doesn't move when the fan-out opens", st)
+    check([(x["name"], x["detail"], x["count"]) for x in st["columns"]] == [
+        ("Window 1", "", "5"), ("Window 2", "minimized", "49"), ("Window 3", "", "3"), ("Window 4", "", "3")], "one column per window", st)
+    check(all(x["visible"] for x in st["columns"]), "all columns visible at once", st)
+    check([x["active"] for x in st["columns"]] == [["l:201"], ["l:210"], ["l:301"], ["l:401"]], "active tab marked per window", st)
+    check(col(st, 1)["below"] > 0 and col(st, 0)["below"] == 0, "only the long column is cut", st)
+    on_screen(st)
+    c.clock("+60")
+    c.send("shot " + os.path.join(OUT, "13-fanout.png"))
+    c.send("scroll c:2 5")
     st = c.state()
-    check(st["log"] == ["activate tab 2 218"] and not st["open"], "click picks a tab in another window", st)
-    c.send("reset " + os.path.join(os.path.dirname(c.config), "three.json"))
-    c.key("opt-tab", "up", "up", "up", "right", "right", "right", "down")
+    check(col(st, 1)["above"] == 5 and st["sel"] == "a:com.google.Chrome", "wheel scrolls one column", st)
+    st = c.key("down")
+    check(st["sel"] == "t:202" and st["fan"], "tab goes on to the popped rows", st)
+    st = c.key("down", "down")
+    check(st["sel"] == "a:so.stencil.tern" and st["fan"]["pid"] == 101 and st["origin"] == at, "moving past Chrome closes its fan-out", st)
+    st = c.key("up", "up", "up", "right")
+    check(st["sel"] == "l:201", "→ enters the first column", st)
+    st = c.key("right")
+    check(st["sel"] == "l:210" and st["footer"].startswith("← Window 1   → Window 3"), "→ moves to the second column", st)
+    st = c.key("up")
+    check(st["sel"] == "l:2039" and "l:2039" in col(st, 1)["rows"], "up wraps in the column and scrolls it", st)
+    c.send("shot " + os.path.join(OUT, "14-fanout-long.png"))
+    st = c.key("right", "right", "right")
+    check(st["sel"] == "l:401", "→ stops at the last column", st)
+    st = c.key("left", "left", "left")
+    check(st["sel"] == "l:201", "← walks back", st)
+    st = c.key("left", "left")
+    check(st["sel"] == "a:com.google.Chrome", "← from the first column returns to the apps", st)
     st = c.key("release")
-    check(st["log"] == ["activate tab 3 301"], "release picks a tab in the last window", st)
-    c.send("reset " + os.path.join(os.path.dirname(c.config), "three.json"))
-    c.key("opt-tab", "up", "up", "up", "right")
+    check(st["log"] == ["activate app 100"], "release on Chrome just switches to Chrome", st)
+    again("four")
+    st = c.key("right", "right", "right", "down", "release")
+    check(st["log"] == ["activate tab 3 302"], "release opens that tab in that window", st)
+    again("four")
+    c.send("hover l:402")
+    check(c.state()["hover"] == "l:402", "tabs hover", None)
+    c.send("click l:402")
+    st = c.state()
+    check(st["log"] == ["activate tab 4 402"] and not st["open"], "click picks a tab in another window", st)
+    again("four")
     c.send("click g:2")
     check(c.state()["log"] == ["activate tab 2 210"], "clicking a heading raises that window on its current tab", None)
     tab_world(c, "twelve", many(12))
-    st = c.key("opt-tab", "up", "up", "up", "right")
-    check(st["height"] <= 860 and "more:down" in ids(st), "many windows still fit the screen", st)
-    c.send("shot " + os.path.join(OUT, "14-many-windows.png"))
-    for _ in range(len([i for i in st["nav"] if i.startswith("l:")]) - 1):
-        st = c.key("down")
-        check(row(st, st["sel"]) is not None and st["height"] <= 860, "selected tab is always visible", st)
-    check(st["sel"] == "l:1202", "down reaches the last tab of the last window", st)
-    c.send("click more:up")
+    st = to_chrome(c)
+    f = st["fan"]
+    check(f["columnWidth"] >= 180 and f["before"] == 0 and f["after"] > 0, "many windows narrow, then scroll", st)
+    on_screen(st)
+    c.send("shot " + os.path.join(OUT, "15-many-windows.png"))
+    for _ in range(12):
+        st = c.key("right")
+        check(col(st, st["column"])["visible"], "selected column is always visible", st)
+        on_screen(st)
+    check(st["sel"] == "l:1201" and st["fan"]["after"] == 0, "→ reaches the last window", st)
+    c.send("scroll columns -20")
     st = c.state()
-    check(st["open"] and row(st, st["sel"]) is not None and st["sel"] != "l:1202", "clicking more windows moves there", st)
+    check(st["fan"]["before"] == 0 and st["sel"] == "l:1201", "sideways wheel scrolls the columns", st)
     c.key("esc")
 
 
 def g_windows(c):
     c.reset()
-    c.key("opt-tab")
+    st = c.key("opt-tab")
+    check(st["fan"]["pid"] == 101 and col(st, 0)["rows"] == ["w:21", "w:22"], "multi-window app lists its windows", st)
     st = c.key("right")
-    check(st["expanded"] == 101 and st["sel"] == "w:21", "→ on a multi-window app lists windows", st)
-    check(row(st, "a:so.stencil.tern")["detail"] == "2 windows", "header counts windows", st)
+    check(st["sel"] == "w:21", "→ enters the windows", st)
     st = c.key("down", "release")
     check(st["log"] == ["activate window 101 22"], "release switches to that window", st)
     c.reset()
     c.key("opt-tab", "tab")
     st = c.key("right")
-    check(st["expanded"] is None, "→ on a single-window app does nothing", st)
+    check(st["fan"] is None and st["sel"] == "a:com.todesktop.2601167vjw8xe", "→ on a single-window app does nothing", st)
     c.key("esc")
 
 
@@ -407,7 +445,7 @@ def g_shots(c):
     shot("01-desk")
     c.key("grave")
     shot("02-drawer")
-    c.key("grave", "up", "up", "up", "right", "down", "down")
+    c.key("grave", "up", "up", "up", "right", "right", "down", "down")
     shot("03-chrome-tabs")
     c.key("p")
     shot("04-popped")
@@ -431,6 +469,8 @@ def g_shots(c):
     os.utime(c.config, (time.time() + 4, time.time() + 4))
     c.key("opt-tab", "grave")
     shot("09-dark")
+    c.key("grave", "up", "up", "up")
+    shot("16-fanout-dark")
     c.key("esc")
 
 
@@ -506,7 +546,7 @@ def g_appearance(c):
     c.send("system light")
 
 
-GROUPS = dict(open=g_open, quick=g_quick, nav=g_nav, drawer=g_drawer, tabs=g_tabs, tabwindows=g_tabwindows, windows=g_windows,
+GROUPS = dict(open=g_open, quick=g_quick, nav=g_nav, drawer=g_drawer, tabs=g_tabs, fanout=g_fanout, windows=g_windows,
               actions=g_actions, hints=g_hints, mouse=g_mouse, config=g_config, activation=g_activation, shots=g_shots, slack=g_slack,
               appearance=g_appearance)
 OPT_IN = dict(live=g_live)
@@ -537,10 +577,10 @@ def main():
             t = time.time()
             try:
                 (GROUPS.get(g) or OPT_IN[g])(c)
-                print("ok   %-8s %.2fs" % (g, time.time() - t))
+                print("ok   %-10s %.2fs" % (g, time.time() - t))
             except Fail as e:
                 failed.append(g)
-                print("FAIL %-8s %s" % (g, e))
+                print("FAIL %-10s %s" % (g, e))
     finally:
         if proc:
             try:

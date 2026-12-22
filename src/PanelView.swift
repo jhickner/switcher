@@ -77,9 +77,7 @@ struct PanelView: View {
         .padding(.horizontal, 5)
         .padding(.bottom, 2)
         .frame(width: panelWidth, height: c.height, alignment: .top)
-        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(p.glass))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(p.border, lineWidth: 0.5))
-        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .modifier(Glass(p: p))
     }
 }
 
@@ -94,27 +92,162 @@ struct BlockView: View {
             RowView(c: c, r: r, p: p)
         case .hairline:
             Rectangle().fill(p.hairline).frame(height: 1).frame(height: 9)
-        case .box(let box):
-            VStack(spacing: 1) {
-                if let h = box.header { RowView(c: c, r: h, p: p) }
-                ForEach(box.rows) { r in RowView(c: c, r: r, p: p).zIndex(c.hover == r.id ? 1 : 0) }
-                if box.more > 0 {
-                    HStack {
-                        Text("\(box.more) more \(box.rows.first?.kind == .window ? "window" : "tab")\(box.more == 1 ? "" : "s")").font(Fonts.body(12)).foregroundColor(p.detail)
-                        Spacer()
+        }
+    }
+}
+
+struct Glass: ViewModifier {
+    let p: Palette
+
+    func body(content: Content) -> some View {
+        content
+            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(p.glass))
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(p.border, lineWidth: 0.5))
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+}
+
+struct FanView: View {
+    @ObservedObject var c: Controller
+
+    var p: Palette { c.dark ? .dark : .light }
+
+    var body: some View {
+        if let f = c.fan {
+            VStack(spacing: 0) {
+                HStack(alignment: .top, spacing: Fan.gap) {
+                    ForEach(f.shown) { col in
+                        ColumnView(c: c, col: col, p: p)
+                            .frame(width: f.columnWidth, height: f.columnHeight, alignment: .top)
+                            .zIndex(col.rows.contains { $0.id == c.hover } ? 1 : 0)
                     }
-                    .padding(.leading, 35)
-                    .frame(height: 20)
+                }
+                if f.scrolls {
+                    HStack(spacing: 0) {
+                        if f.before > 0 { more("←  \(f.before) more \(f.before == 1 ? "window" : "windows")", -f.count) }
+                        Spacer(minLength: 8)
+                        if f.after > 0 { more("\(f.after) more \(f.after == 1 ? "window" : "windows")  →", f.count) }
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.top, 5)
+                    .frame(height: Fan.stripHeight)
                 }
             }
-            .padding(.vertical, 4)
-            .padding(.horizontal, 3)
-            .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(p.box))
-            .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(p.hairline, lineWidth: 0.5))
-            .onHover { on in
-                if on { c.hoverBox = box.id } else if c.hoverBox == box.id { c.hoverBox = nil }
+            .padding(Fan.pad)
+            .frame(width: f.width, height: f.height, alignment: .top)
+            .modifier(Glass(p: p))
+        }
+    }
+
+    func more(_ text: String, _ d: Int) -> some View {
+        Text(text).font(Fonts.body(12)).foregroundColor(p.detail)
+            .contentShape(Rectangle())
+            .onTapGesture { c.scrollColumns(d) }
+    }
+}
+
+struct ColumnView: View {
+    @ObservedObject var c: Controller
+    let col: Column
+    let p: Palette
+
+    var body: some View {
+        VStack(spacing: 1) {
+            HStack(spacing: 0) {
+                Text(col.header.name).font(Fonts.name(12)).foregroundColor(p.ink)
+                Spacer(minLength: 8)
+                if !col.header.detail.isEmpty { Text(col.header.detail).padding(.trailing, 8) }
+                Text(col.header.count).monospacedDigit()
             }
-            .padding(.top, box.gap)
+            .font(Fonts.body(11))
+            .foregroundColor(p.detail)
+            .lineLimit(1)
+            .padding(.horizontal, 8)
+            .frame(height: col.header.height)
+            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(c.hover == col.header.id ? p.hover : .clear))
+            .contentShape(Rectangle())
+            .onHover { c.setHover(col.header.id, $0) }
+            .onTapGesture { c.click(col.header.id) }
+            ForEach(col.rows) { r in ItemView(c: c, r: r, p: p).zIndex(c.hover == r.id ? 1 : 0) }
+            if col.above + col.below > 0 {
+                HStack(spacing: 0) {
+                    if col.above > 0 { Text("↑ \(col.above) more") }
+                    Spacer(minLength: 8)
+                    if col.below > 0 { Text("↓ \(col.below) more") }
+                }
+                .font(Fonts.body(11))
+                .foregroundColor(p.detail)
+                .padding(.horizontal, 8)
+                .frame(height: 21)
+            }
+        }
+        .padding(.vertical, 4)
+        .padding(.horizontal, 4)
+        .frame(maxHeight: .infinity, alignment: .top)
+        .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(p.box))
+        .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(p.hairline, lineWidth: 0.5))
+        .contentShape(Rectangle())
+        .onHover { on in
+            if on { c.hoverColumn = col.id } else if c.hoverColumn == col.id { c.hoverColumn = nil }
+        }
+    }
+}
+
+struct ItemView: View {
+    @ObservedObject var c: Controller
+    let r: Row
+    let p: Palette
+
+    var selected: Bool { c.sel == r.id }
+    var hovered: Bool { c.hover == r.id && !selected }
+    var active: Bool { r.tab?.active == true }
+
+    var body: some View {
+        HStack(spacing: 0) {
+            AppIcon(image: r.kind == .tab ? c.world.favicon(r.host) : c.world.icon(r.bundle), size: 14,
+                    fallback: r.kind == .tab ? "globe" : "macwindow", tint: selected ? .white.opacity(0.72) : p.detail)
+                .padding(.trailing, 8)
+            Text(r.name)
+                .font(active ? Fonts.name(12.5) : Fonts.body(12.5))
+                .foregroundColor(selected ? .white : p.ink)
+                .lineLimit(1)
+                .truncationMode(.tail)
+            Spacer(minLength: 6)
+            trailing.fixedSize()
+        }
+        .padding(.horizontal, 8)
+        .frame(height: r.height)
+        .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(selected ? p.sel : hovered ? p.hover : active ? p.tint : .clear))
+        .contentShape(Rectangle())
+        .onHover { c.setHover(r.id, $0) }
+        .onTapGesture { c.click(r.id) }
+    }
+
+    @ViewBuilder var trailing: some View {
+        if selected && c.hints {
+            HStack(spacing: 4) {
+                ForEach(c.actions(r), id: \.0) { a in Cap(text: a.0, onBlue: true, p: p) }
+            }
+        } else if hovered {
+            HStack(spacing: 2) {
+                if r.kind == .tab {
+                    HoverIcon(c: c, id: r.id, symbol: r.marked ? "arrow.down.right.square" : "arrow.up.forward.square",
+                              action: "pop", tip: r.marked ? "Fold back into Chrome" : "Pop out", key: "P", p: p)
+                }
+                HoverIcon(c: c, id: r.id, symbol: "xmark", action: "close", tip: r.kind == .tab ? "Close tab" : "Close window", key: "W", p: p)
+            }
+            .padding(.trailing, -4)
+        } else {
+            HStack(spacing: 6) {
+                if !r.detail.isEmpty {
+                    Text(r.detail).font(Fonts.body(11)).foregroundColor(selected ? .white.opacity(0.72) : p.detail)
+                }
+                if r.marked {
+                    Image(systemName: "arrow.up.forward.square").font(.system(size: 11, weight: .medium))
+                        .foregroundColor(selected ? .white.opacity(0.72) : p.detail)
+                }
+                if active { Circle().fill(selected ? .white : p.accent).frame(width: 6, height: 6) }
+            }
         }
     }
 }
@@ -141,6 +274,7 @@ struct RowView: View {
 
     var selected: Bool { c.sel == r.id }
     var hovered: Bool { c.hover == r.id && !selected && r.selectable }
+    var inside: Bool { r.kind == .app && c.fan?.pid == r.pid && c.column != nil }
     var ink: Color { selected ? .white : p.ink }
     var detail: Color { selected ? Color.white.opacity(0.72) : p.detail }
 
@@ -148,15 +282,15 @@ struct RowView: View {
         HStack(spacing: 0) {
             leading
             Text(r.name)
-                .font(r.kind == .more ? Fonts.body(12) : r.kind == .group ? Fonts.name(11.5) : r.drawer && r.kind == .app ? Fonts.body(13) : Fonts.name(13))
-                .foregroundColor(r.kind == .group || r.kind == .more ? p.detail : r.drawer && r.kind == .app && !selected ? ink.opacity(p.drawerInk) : ink)
+                .font(r.drawer && r.kind == .app ? Fonts.body(13) : Fonts.name(13))
+                .foregroundColor(r.drawer && r.kind == .app && !selected ? ink.opacity(p.drawerInk) : ink)
                 .strikethrough(r.struck, color: ink)
                 .lineLimit(1)
                 .truncationMode(.tail)
                 .layoutPriority(1)
             if !r.detail.isEmpty && r.name.count < 28 {
                 Text(r.detail)
-                    .font(Fonts.body(r.kind == .group ? 11.5 : 12))
+                    .font(Fonts.body(12))
                     .foregroundColor(detail)
                     .lineLimit(1)
                     .truncationMode(.tail)
@@ -169,7 +303,7 @@ struct RowView: View {
         .frame(height: r.height)
         .background(
             RoundedRectangle(cornerRadius: 7, style: .continuous)
-                .fill(selected ? p.sel : hovered ? p.hover : r.kind == .header ? p.tint : .clear)
+                .fill(selected ? p.sel : hovered ? p.hover : inside ? p.tint : .clear)
         )
         .opacity(r.struck ? 0.38 : 1)
         .contentShape(Rectangle())
@@ -179,24 +313,12 @@ struct RowView: View {
 
     @ViewBuilder var leading: some View {
         switch r.kind {
-        case .app, .header:
+        case .app:
             AppIcon(image: c.world.icon(r.bundle), size: 18, fallback: "app")
                 .padding(.trailing, 9)
         case .popped:
             Color.clear.frame(width: 27, height: r.height)
                 .overlay(Tree(last: r.treeLast, color: selected ? Color.white.opacity(0.5) : p.tree).frame(width: 27, height: r.height + 2))
-            AppIcon(image: c.world.favicon(r.host), size: 14, fallback: "globe", tint: detail)
-                .padding(.trailing, 9)
-        case .tab:
-            ZStack {
-                if r.marked {
-                    Image(systemName: "arrow.up.forward.square")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundColor(selected ? .white : p.accent)
-                }
-            }
-            .frame(width: 18)
-            .padding(.trailing, 6)
             AppIcon(image: c.world.favicon(r.host), size: 14, fallback: "globe", tint: detail)
                 .padding(.trailing, 9)
         case .channel:
@@ -207,14 +329,8 @@ struct RowView: View {
                 .foregroundColor(selected ? .white : p.accent)
                 .frame(width: 14, height: 14)
                 .padding(.trailing, 9)
-        case .window:
-            Color.clear.frame(width: 24)
-            AppIcon(image: c.world.icon(r.bundle), size: 14, fallback: "macwindow")
-                .padding(.trailing, 9)
-        case .group:
+        case .group, .tab, .window:
             EmptyView()
-        case .more:
-            Color.clear.frame(width: 30)
         }
     }
 
@@ -225,23 +341,19 @@ struct RowView: View {
             }
         } else if r.fresh {
             Pill(text: "New", selected: selected, p: p)
-        } else if selected && r.kind == .tab {
-            Pill(text: r.marked ? "P  fold back" : "P  pop out", selected: true, p: p)
-        } else if hovered && (r.kind == .app || r.kind == .header) {
+        } else if hovered && r.kind == .app {
             HStack(spacing: 2) {
                 HoverIcon(c: c, id: r.id, symbol: r.drawer ? "tray.and.arrow.up" : "tray.and.arrow.down", action: "move",
                           tip: r.drawer ? "Move \(r.name) to Desk" : "Move \(r.name) to Drawer", key: "M", p: p)
                 HoverIcon(c: c, id: r.id, symbol: "eye.slash", action: "never", tip: "Never show \(r.name)", key: "N", p: p)
                 HoverIcon(c: c, id: r.id, symbol: "xmark", action: "close", tip: "Close window", key: "W", p: p)
             }
-        } else if hovered && (r.kind == .tab || r.kind == .popped) {
+        } else if hovered && r.kind == .popped {
             HStack(spacing: 2) {
-                HoverIcon(c: c, id: r.id, symbol: r.kind == .popped || r.marked ? "arrow.down.right.square" : "arrow.up.forward.square",
-                          action: "pop", tip: r.kind == .popped || r.marked ? "Fold back into Chrome" : "Pop out", key: "P", p: p)
+                HoverIcon(c: c, id: r.id, symbol: "arrow.down.right.square",
+                          action: "pop", tip: "Fold back into Chrome", key: "P", p: p)
                 HoverIcon(c: c, id: r.id, symbol: "xmark", action: "close", tip: "Close tab", key: "W", p: p)
             }
-        } else if hovered && r.kind == .window {
-            HoverIcon(c: c, id: r.id, symbol: "xmark", action: "close", tip: "Close window", key: "W", p: p)
         } else if !r.count.isEmpty {
             Text(r.count).font(Fonts.body(11)).monospacedDigit().foregroundColor(detail)
         }
