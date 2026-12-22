@@ -432,8 +432,8 @@ final class Controller: ObservableObject {
         case .grave: toggleDrawer()
         case .right: stepColumn(1)
         case .left: stepColumn(-1)
-        case .w: if let r = row(sel) { close(r) }
-        case .x: if let r = row(sel) { close(r.kind == .tab ? column.map { fan!.columns[$0].header } ?? r : r) }
+        case .x: if let r = row(sel) { close(r) }
+        case .w: if let r = row(sel) { close(r.kind == .tab ? column.map { fan!.columns[$0].header } ?? r : r) }
         case .q: if let r = row(sel) { quit(r) }
         case .m: if let r = row(sel) { moveGroup(r) }
         case .n: if let r = row(sel) { neverShow(r) }
@@ -550,8 +550,8 @@ final class Controller: ObservableObject {
             a.append(("M", r.drawer ? "To Desk" : "To Drawer"))
             a.append(("N", "Never show"))
             return a
-        case .popped: return [("W", "Close tab"), ("P", "Fold back")]
-        case .tab: return [("W", "Close tab"), ("X", "Close window"), ("P", r.marked ? "Fold back" : "Pop out")]
+        case .popped: return [("X", "Close tab"), ("P", "Fold back")]
+        case .tab: return [("W", "Close window"), ("X", "Close tab"), ("P", r.marked ? "Fold back" : "Pop out")]
         case .window: return [("W", "Close window")]
         case .channel, .group: return []
         }

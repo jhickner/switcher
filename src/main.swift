@@ -17,7 +17,8 @@ Keys while ⌥ (or ⌘) is held:
   ←  to the previous column, or back to apps
   Scroll wheel   scroll the tabs of the window under the pointer; sideways
                  scrolls the columns when they don't all fit
-  W  close window or tab     X  on a tab in a column, close its whole window
+  W  close window; on a popped-out tab, just that tab
+  X  close tab; on an app or window row, its window
   Q  quit app                M  move between Desk and Drawer
   N  never show the app      P  pop a tab out into its own row, or fold it back
   Z  undo the last M, N or P                   Esc  cancel     release ⌥  switch

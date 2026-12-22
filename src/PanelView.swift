@@ -159,7 +159,7 @@ struct ColumnView: View {
                 if !col.header.detail.isEmpty { Text(col.header.detail).padding(.trailing, 8) }
                 Text(col.header.count).monospacedDigit()
                 if c.hover == col.header.id && col.header.tab != nil {
-                    HoverIcon(c: c, id: col.header.id, symbol: "xmark", action: "close", tip: "Close window", key: "X", below: true, p: p)
+                    HoverIcon(c: c, id: col.header.id, symbol: "xmark", action: "close", tip: "Close window", key: "W", below: true, p: p)
                         .padding(.leading, 4)
                         .padding(.trailing, -4)
                 }
@@ -240,7 +240,7 @@ struct ItemView: View {
                     HoverIcon(c: c, id: r.id, symbol: r.marked ? "arrow.down.right.square" : "arrow.up.forward.square",
                               action: "pop", tip: r.marked ? "Fold back into Chrome" : "Pop out", key: "P", p: p)
                 }
-                HoverIcon(c: c, id: r.id, symbol: "xmark", action: "close", tip: r.kind == .tab ? "Close tab" : "Close window", key: "W", p: p)
+                HoverIcon(c: c, id: r.id, symbol: "xmark", action: "close", tip: r.kind == .tab ? "Close tab" : "Close window", key: r.kind == .tab ? "X" : "W", p: p)
             }
             .padding(.trailing, -4)
         } else {
@@ -358,7 +358,7 @@ struct RowView: View {
             HStack(spacing: 2) {
                 HoverIcon(c: c, id: r.id, symbol: "arrow.down.right.square",
                           action: "pop", tip: "Fold back into Chrome", key: "P", p: p)
-                HoverIcon(c: c, id: r.id, symbol: "xmark", action: "close", tip: "Close tab", key: "W", p: p)
+                HoverIcon(c: c, id: r.id, symbol: "xmark", action: "close", tip: "Close tab", key: "X", p: p)
             }
         } else if !r.count.isEmpty {
             Text(r.count).font(Fonts.body(11)).monospacedDigit().foregroundColor(detail)

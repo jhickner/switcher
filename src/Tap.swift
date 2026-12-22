@@ -68,7 +68,7 @@ final class KeyTap {
         if c.open {
             if type == .keyDown {
                 held.insert(code)
-                if let k = KeyTap.map(code, shift: f.contains(.maskShift)), k != .x || !again { c.key(k) }
+                if let k = KeyTap.map(code, shift: f.contains(.maskShift)), !again || (k != .w && k != .x) { c.key(k) }
             } else {
                 held.remove(code)
             }
